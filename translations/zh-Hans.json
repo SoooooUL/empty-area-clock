@@ -1,0 +1,89 @@
+{
+  "settings": {
+    "enabled": {
+      "label": "启用时钟",
+      "description": "显示自动寻找壁纸空白区的曲奇时钟。关闭后隐藏图层并清除已检测的位置。"
+    },
+    "clock_size": {
+      "label": "时钟尺寸",
+      "description": "曲奇时钟的直径（逻辑像素）。定位窗口会自动跟随该尺寸。"
+    },
+    "placement_margin": {
+      "label": "屏幕边缘留白",
+      "description": "定位窗口与屏幕边缘之间的最小距离（像素）。"
+    },
+    "placement_window_width": {
+      "label": "定位窗口宽度（%）",
+      "description": "滑动搜索窗口占输出宽度的百分比。填 0 表示根据时钟尺寸自动计算。"
+    },
+    "placement_window_height": {
+      "label": "定位窗口高度（%）",
+      "description": "滑动搜索窗口占输出高度的百分比。填 0 表示根据时钟尺寸自动计算。"
+    },
+    "sample_columns": {
+      "label": "采样列数",
+      "description": "壁纸分析时长边的采样分辨率。数值越大越精确，耗时略增。"
+    },
+    "avoid_subjects": {
+      "label": "避开壁纸主体",
+      "description": "用 Depth Anything V2 Small 深度图把前景人物和物体作为惩罚项，避免时钟落在主体上。模型未就绪时回退为纯梯度定位。"
+    },
+    "subject_weight": {
+      "label": "主体避让权重",
+      "description": "前景深度把时钟推开的强度。0 关闭深度项，150 为默认值，300 非常严格。"
+    },
+    "auto_setup_depth": {
+      "label": "自动安装深度模型",
+      "description": "首次使用时自动创建 Python 虚拟环境并下载约 99 MB 的 Depth Anything V2 Small 模型。关闭后保持离线纯梯度定位。"
+    },
+    "sides": {
+      "label": "曲奇边数",
+      "description": "曲奇表盘的边数，范围 3 到 20。"
+    },
+    "show_seconds": {
+      "label": "显示秒针",
+      "description": "显示秒点或秒针。"
+    },
+    "dial_style": {
+      "label": "刻度样式",
+      "description": "曲奇表盘周围的小时刻度样式。",
+      "dots": "圆点",
+      "numbers": "数字",
+      "full": "刻度线",
+      "none": "无"
+    },
+    "hour_hand": {
+      "label": "时针",
+      "description": "时针的粗细，或隐藏。"
+    },
+    "minute_hand": {
+      "label": "分针",
+      "description": "分针的粗细，或隐藏。"
+    },
+    "second_hand": {
+      "label": "秒针",
+      "description": "秒针的样式，或隐藏。"
+    },
+    "date_style": {
+      "label": "日期气泡",
+      "description": "曲奇表盘上的日期与月份徽标。",
+      "bubble": "圆形",
+      "rect": "矩形"
+    },
+    "style": {
+      "bold": "粗",
+      "classic": "经典",
+      "dot": "圆点",
+      "fill": "填充",
+      "hide": "隐藏",
+      "line": "线条",
+      "medium": "中等",
+      "thin": "细"
+    }
+  },
+  "service": {
+    "depth_setup_started": "正在下载 Depth Anything V2 Small 深度模型（约 99 MB）用于避开壁纸主体，下载期间时钟仍会按原方式定位。",
+    "depth_setup_ready": "深度模型已就绪，时钟现在会避开前景主体。",
+    "depth_setup_failed": "深度模型安装失败：{message}"
+  }
+}

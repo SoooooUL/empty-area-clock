@@ -1,0 +1,89 @@
+{
+  "settings": {
+    "enabled": {
+      "label": "Enable clock",
+      "description": "Show the auto-placing cookie clock. Disabling hides the layer and clears the detected placement."
+    },
+    "clock_size": {
+      "label": "Clock size",
+      "description": "Diameter of the cookie clock in logical pixels. The placement window follows this size automatically."
+    },
+    "placement_margin": {
+      "label": "Screen edge margin",
+      "description": "Minimum distance between the placement window and the screen edge, in pixels."
+    },
+    "placement_window_width": {
+      "label": "Placement window width (%)",
+      "description": "Width of the slide-search window as a percentage of the output width. 0 derives it from the clock size."
+    },
+    "placement_window_height": {
+      "label": "Placement window height (%)",
+      "description": "Height of the slide-search window as a percentage of the output height. 0 derives it from the clock size."
+    },
+    "sample_columns": {
+      "label": "Sample columns",
+      "description": "Long-side sampling resolution for the wallpaper analysis. Higher values are more precise and slightly slower."
+    },
+    "avoid_subjects": {
+      "label": "Avoid wallpaper subjects",
+      "description": "Use a Depth Anything V2 Small depth map to keep the clock off foreground people and objects. Falls back to gradient-only until the model is ready."
+    },
+    "subject_weight": {
+      "label": "Subject avoidance strength",
+      "description": "How strongly foreground depth pushes the clock away. 0 disables the depth term; 150 is the default; 300 is very strict."
+    },
+    "auto_setup_depth": {
+      "label": "Install depth model automatically",
+      "description": "On first use, create a Python venv and download the ~99 MB Depth Anything V2 Small model once. Disable to stay offline and use gradient-only placement."
+    },
+    "sides": {
+      "label": "Cookie curves",
+      "description": "Shape of the cookie face, from 3 to 20 sides."
+    },
+    "show_seconds": {
+      "label": "Show second hand",
+      "description": "Show the second dot or hand."
+    },
+    "dial_style": {
+      "label": "Dial style",
+      "description": "Hour marker style around the cookie face.",
+      "dots": "Dots",
+      "numbers": "Numbers",
+      "full": "Hour lines",
+      "none": "None"
+    },
+    "hour_hand": {
+      "label": "Hour hand",
+      "description": "Thickness of the hour hand, or hide it."
+    },
+    "minute_hand": {
+      "label": "Minute hand",
+      "description": "Thickness of the minute hand, or hide it."
+    },
+    "second_hand": {
+      "label": "Second hand",
+      "description": "Style of the second hand, or hide it."
+    },
+    "date_style": {
+      "label": "Date bubbles",
+      "description": "Day and month badges on the cookie face.",
+      "bubble": "Bubbles",
+      "rect": "Rectangles"
+    },
+    "style": {
+      "bold": "Bold",
+      "classic": "Classic",
+      "dot": "Dot",
+      "fill": "Filled",
+      "hide": "Hidden",
+      "line": "Line",
+      "medium": "Medium",
+      "thin": "Thin"
+    }
+  },
+  "service": {
+    "depth_setup_started": "Downloading the Depth Anything V2 Small model (~99 MB) to avoid wallpaper subjects. The clock keeps working meanwhile.",
+    "depth_setup_ready": "Depth model ready; the clock now avoids foreground subjects.",
+    "depth_setup_failed": "Depth model setup failed: {message}"
+  }
+}

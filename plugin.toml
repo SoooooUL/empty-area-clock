@@ -1,0 +1,200 @@
+# Auto-placing Cookie Clock（自用）— 在壁纸上用滑动窗口搜索梯度能量最低的矩形，
+# 让 Cookie Clock 样式的时钟自动停到最空的位置。
+# 时钟外观/渲染来自 imkruma/cookie-clock（GPL-3.0-or-later，原版 elrondforwin /
+# end-4's Illogical Impulse）；depth_helper.py 改编自 noctalia/wallpaper_depth（MIT）；
+# 定位流程思路参考 alitura/desktop-lyrics（MIT）、icesheep/desktop-lyrics-fixed
+# 与 end-4 dots-hyprland 的 least-busy 概念。
+# AI 编写声明见 AI_DISCLOSURE.md；完整借鉴清单见 CREDITS.md / THIRD_PARTY_NOTICES.md。
+
+id = "icesheep/empty-area-clock"
+name = "Cookie Clock（自动寻空区）"
+version = "1.0.0"
+plugin_api = 52
+author = "icesheep"
+license = "GPL-3.0-or-later"
+icon = "clock"
+description = "A cookie-shaped desktop clock that finds the calmest area of the wallpaper with a sliding-window gradient-energy search and moves there automatically."
+dependencies = []
+tags = ["desktop", "clock", "wallpaper", "time"]
+
+# ── Settings ────────────────────────────────────────────────────────────────
+
+[[setting]]
+key = "enabled"
+type = "bool"
+label_key = "settings.enabled.label"
+description_key = "settings.enabled.description"
+default = true
+
+[[setting]]
+key = "clock_size"
+type = "int"
+label_key = "settings.clock_size.label"
+description_key = "settings.clock_size.description"
+default = 230
+min = 80
+max = 800
+step = 10
+
+[[setting]]
+key = "placement_margin"
+type = "int"
+label_key = "settings.placement_margin.label"
+description_key = "settings.placement_margin.description"
+default = 80
+min = 0
+max = 400
+step = 10
+
+[[setting]]
+key = "placement_window_width"
+type = "int"
+label_key = "settings.placement_window_width.label"
+description_key = "settings.placement_window_width.description"
+default = 0
+min = 0
+max = 100
+
+[[setting]]
+key = "placement_window_height"
+type = "int"
+label_key = "settings.placement_window_height.label"
+description_key = "settings.placement_window_height.description"
+default = 0
+min = 0
+max = 100
+
+[[setting]]
+key = "sample_columns"
+type = "int"
+label_key = "settings.sample_columns.label"
+description_key = "settings.sample_columns.description"
+default = 96
+min = 16
+max = 192
+step = 8
+
+[[setting]]
+key = "avoid_subjects"
+type = "bool"
+label_key = "settings.avoid_subjects.label"
+description_key = "settings.avoid_subjects.description"
+default = true
+
+[[setting]]
+key = "subject_weight"
+type = "int"
+label_key = "settings.subject_weight.label"
+description_key = "settings.subject_weight.description"
+default = 150
+min = 0
+max = 300
+step = 10
+
+[[setting]]
+key = "auto_setup_depth"
+type = "bool"
+label_key = "settings.auto_setup_depth.label"
+description_key = "settings.auto_setup_depth.description"
+default = true
+
+# ── Cookie Clock style ──────────────────────────────────────────────────────
+
+[[setting]]
+key = "sides"
+type = "int"
+label_key = "settings.sides.label"
+description_key = "settings.sides.description"
+default = 9
+min = 3
+max = 20
+step = 1
+
+[[setting]]
+key = "showSeconds"
+type = "bool"
+label_key = "settings.show_seconds.label"
+description_key = "settings.show_seconds.description"
+default = true
+
+[[setting]]
+key = "dialStyle"
+type = "select"
+label_key = "settings.dial_style.label"
+description_key = "settings.dial_style.description"
+default = "dots"
+options = [
+  { value = "dots", label_key = "settings.dial_style.dots" },
+  { value = "numbers", label_key = "settings.dial_style.numbers" },
+  { value = "full", label_key = "settings.dial_style.full" },
+  { value = "none", label_key = "settings.dial_style.none" },
+]
+
+[[setting]]
+key = "hourHandStyle"
+type = "select"
+label_key = "settings.hour_hand.label"
+description_key = "settings.hour_hand.description"
+default = "classic"
+options = [
+  { value = "fill", label_key = "settings.style.fill" },
+  { value = "classic", label_key = "settings.style.classic" },
+  { value = "hide", label_key = "settings.style.hide" },
+]
+
+[[setting]]
+key = "minuteHandStyle"
+type = "select"
+label_key = "settings.minute_hand.label"
+description_key = "settings.minute_hand.description"
+default = "medium"
+options = [
+  { value = "bold", label_key = "settings.style.bold" },
+  { value = "medium", label_key = "settings.style.medium" },
+  { value = "thin", label_key = "settings.style.thin" },
+  { value = "hide", label_key = "settings.style.hide" },
+]
+
+[[setting]]
+key = "secondHandStyle"
+type = "select"
+label_key = "settings.second_hand.label"
+description_key = "settings.second_hand.description"
+default = "line"
+options = [
+  { value = "dot", label_key = "settings.style.dot" },
+  { value = "line", label_key = "settings.style.line" },
+  { value = "hide", label_key = "settings.style.hide" },
+]
+
+[[setting]]
+key = "dateStyle"
+type = "select"
+label_key = "settings.date_style.label"
+description_key = "settings.date_style.description"
+default = "bubble"
+options = [
+  { value = "bubble", label_key = "settings.date_style.bubble" },
+  { value = "rect", label_key = "settings.date_style.rect" },
+  { value = "hide", label_key = "settings.style.hide" },
+]
+
+# ── Entries ─────────────────────────────────────────────────────────────────
+
+[[service]]
+id = "service"
+entry = "service.luau"
+
+# Full-screen click-through bottom layer, one runtime per output. The service
+# publishes per-output anchors; each layer instance reads its own connector's
+# anchor and puts the cookie clock there.
+[[layer]]
+id = "clock"
+entry = "clock.luau"
+layer = "bottom"
+anchors = ["top", "bottom", "left", "right"]
+exclusive_zone = -1
+click_through = true
+keyboard = "none"
+output = "all"
+visible = true

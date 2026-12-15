@@ -1,0 +1,52 @@
+# 借鉴来源与来源说明 / Credits & Provenance
+
+本插件 `icesheep/empty-area-clock` 在实现中直接改编或参考了以下项目。这里的清单按“直接使用的资源/代码”“算法思路参考”分开说明，便于追溯许可证义务。AI 编写声明见 [AI_DISCLOSURE.md](AI_DISCLOSURE.md)。
+
+## 1. Cookie Clock：时钟外观与渲染（直接改编）
+
+- 项目：[imkruma/cookie-clock](https://github.com/noctalia-dev/community-plugins/tree/main/cookie-clock) v2.0.0
+- 作者：`imkruma`；其 README 注明原版 Cookie Clock 由 **elrondforwin** 创作，并包含 **end-4's Illogical Impulse** 的工作。
+- 许可证：GPL-3.0-or-later
+- 本项目使用/改编的部分：
+  - `faces/*.svg`：曲奇表盘 SVG 资源（3–20 边形）
+  - `thumbnail.webp`：插件缩略图
+  - `clock.luau`：曲奇表盘、指针、刻度、日期气泡的声明式 UI 绘制方式、设置项结构、配色角色用法；本项目把它移植为全屏点击穿透 layer 上的时钟，并加入自动位置偏移逻辑
+  - `plugin.toml` 中时钟样式相关设置项
+- 因为包含并改编 GPL-3.0-or-later 代码，本项目整体按 **GPL-3.0-or-later** 发布，许可证全文见 `LICENSE`。
+
+## 2. Noctalia Wallpaper Depth：深度模型与主体识别（`depth_helper.py` 改编）
+
+- 项目：[noctalia-dev/official-plugins — wallpaper_depth](https://github.com/noctalia-dev/official-plugins/tree/main/wallpaper_depth) v1.0.7
+- 作者：Noctalia 项目（`author = "noctalia"`）
+- 许可证：MIT
+- 本项目改编的部分：
+  - `depth_helper.py` 改编自官方插件的 `depth_helper.py`：Python 虚拟环境初始化、`pip` 依赖安装、Hugging Face 模型下载与 SHA-256 校验、`518` 模型输入长边与 `14` patch 预处理、ONNX Runtime 推理、深度图缓存与 `setup-operation.json` 状态文件格式。
+  - 本项目新增了 `sample` 子命令：按屏幕宽高比/壁纸 `fill_mode` 把深度图对齐到与 RGB 采样一致的小网格，并输出原始 8 位深度帧供定位算法使用。
+- 模型：
+  - [Depth Anything V2 Small ONNX](https://huggingface.co/onnx-community/depth-anything-v2-small)，revision `4472b7362082ad9968fee890ca0f1e5aca36b93d`，SHA-256 `afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c`，约 99 MB。
+  - 模型不随本仓库分发，由 `depth_helper.py` 在首次使用时下载到 Noctalia 插件数据目录；模型许可证为 Apache-2.0，版权归 Depth Anything 作者（Depth Anything / 相关贡献者）所有。
+- 本项目的评分公式中使用了官方 `wallpaper_depth` 默认前景阈值 `depth >= 0.3` 作为前景占比项。
+
+## 3. Desktop Lyrics：壁纸空白区定位思路（思路参考）
+
+- 项目：[alitura/desktop-lyrics](https://github.com/noctalia-dev/community-plugins/tree/main/desktop-lyrics) v1.2.2
+- 作者：`alitura`
+- 许可证：MIT
+- 参考内容：
+  - 使用短命 `magick` / `convert` / `ffmpeg` 把当前壁纸缩成小尺寸 RGB 帧，再在后台分析空白区域，避免常驻守护进程。
+  - 用低梯度/低能量区域筛选 calm 区的思路。
+  - 本地修改分支 `icesheep/desktop-lyrics-fixed` 也在设计阶段被参考；本插件 `plugin.toml` 注释与早期说明中提及了它。
+- 本插件没有直接复制 `desktop-lyrics` 的渲染/歌词代码；定位实现改为二维前缀和滑窗梯度能量搜索 + 深度图惩罚项。
+
+## 4. end-4 dots-hyprland：least-busy 自动定位灵感
+
+- 项目：[end-4/dots-hyprland](https://github.com/end-4/dots-hyprland)（Illogical Impulse）
+- 参考内容：End-4 Quickshell 背景时钟“自动寻找壁纸最空区域（least busy region）”的概念，以及 `scripts/images/least_busy_region.py` 的积分图滑窗思想。
+- 本插件使用梯度能量（`|dx| + |dy|`）而非灰度方差，并叠加深度模型前景惩罚；未复制其 QML/Python 代码。
+- 说明：Cookie Clock 原版本身也声明包含 end-4's Illogical Impulse 的工作（见第 1 项）。
+
+## 5. 其他
+
+- Noctalia v5 插件 API、layer/service 定义与运行时约定来自 [Noctalia](https://github.com/noctalia-dev/noctalia) 项目及官方插件文档。
+- 第三方 MIT 许可证文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 本项目整体许可证：GPL-3.0-or-later，见 `LICENSE`。
