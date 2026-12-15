@@ -25,12 +25,18 @@ local SUBJECT_DEPTH_THRESHOLD = 0.3
 local PLACEMENT_ALGO_VERSION = 1
 local CACHE_VERSION = 1
 local CACHE_MAX_ENTRIES = 128
+local SERVICE_UPDATE_INTERVAL_MS = 100
+local DEFAULT_TRANSITION_MS = 1500
 
 local anchors = {}          -- connector -> { x, y, w, h, score, depth } (normalized)
 local analyzedKey = {}      -- connector -> signature of attempted analysis
 local desiredKey = {}       -- connector -> signature currently wanted
 local jobs = {}             -- connector -> { busy = true, key = signature, stage = "rgb"|"depth"|"analyze" }
 local analyzeFailures = {}  -- connector -> { key = signature, count = n }
+local wallpaperStamp = {}   -- connector -> last wallpaper path|file-stamp
+local switchAt = {}         -- connector -> time (ms) of pending wallpaper transition
+local switchDuration = {}   -- connector -> wallpaper transition duration (ms)
+local pendingAnchors = {}   -- connector -> { anchor, signature, readyAt }
 local publishedSignature = ""
 local layerVisible = true   -- matches the layer manifest's visible = true
 local toolWarned = false
@@ -92,6 +98,18 @@ local function readFillMode()
   end
   -- center/repeat/span are approximated with the default cover sampling.
   return "crop"
+end
+
+local function readTransitionDurationMs()
+  if type(noctalia.getSetting) ~= "function" then
+    return DEFAULT_TRANSITION_MS
+  end
+  local ok, value = pcall(noctalia.getSetting, "wallpaper.transition_duration")
+  local ms = ok and tonumber(value) or nil
+  if ms == nil then
+    return DEFAULT_TRANSITION_MS
+  end
+  return math.max(100, math.min(30000, ms))
 end
 
 local function isOffline()
@@ -436,6 +454,20 @@ local function computeAnchor(
   )
 end
 
+local function decorateAnchor(anchor, motion, atMs, durationMs)
+  local decorated = {
+    x = anchor.x, y = anchor.y, w = anchor.w, h = anchor.h,
+    score = anchor.score or 0, energy = anchor.energy or 0,
+    depth = anchor.depth or 0, subject = anchor.subject or 0,
+    motion = motion or "after",
+  }
+  if motion == "sync" and atMs ~= nil and durationMs ~= nil then
+    decorated.switchAt = atMs
+    decorated.durationMs = durationMs
+  end
+  return decorated
+end
+
 local function publishAnchors()
   local names = {}
   for name in pairs(anchors) do
@@ -446,12 +478,21 @@ local function publishAnchors()
   local parts = {}
   for _, name in ipairs(names) do
     local anchor = anchors[name]
-    snapshot[name] = {
+    local snap = {
       x = anchor.x, y = anchor.y, w = anchor.w, h = anchor.h,
       score = anchor.score, depth = anchor.depth or 0,
+      motion = anchor.motion or "after",
     }
+    if anchor.switchAt ~= nil then
+      snap.switchAt = anchor.switchAt
+    end
+    if anchor.durationMs ~= nil then
+      snap.durationMs = anchor.durationMs
+    end
+    snapshot[name] = snap
     table.insert(parts, string.format(
-      "%s:%.4f,%.4f,%.4f,%.4f", name, anchor.x, anchor.y, anchor.w, anchor.h
+      "%s:%.4f,%.4f,%.4f,%.4f:%s:%s:%s", name, anchor.x, anchor.y, anchor.w, anchor.h,
+      anchor.motion or "after", tostring(anchor.switchAt or 0), tostring(anchor.durationMs or 0)
     ))
   end
   local signature = table.concat(parts, ";")
@@ -471,6 +512,9 @@ local function clearAnchors()
 end
 
 local function clearAnchorFor(name)
+  pendingAnchors[name] = nil
+  switchAt[name] = nil
+  switchDuration[name] = nil
   if anchors[name] == nil then
     return
   end
@@ -856,16 +900,53 @@ local function publishAnchor(name, anchor)
   ))
 end
 
+local function completeAnchor(name, signature, path, anchor)
+  rememberAnchor(signature, anchor, path)
+  local at = switchAt[name]
+  local duration = switchDuration[name] or readTransitionDurationMs()
+  if at ~= nil then
+    local readyAt = at + duration
+    if noctalia.nowMs() < readyAt then
+      pendingAnchors[name] = {
+        anchor = anchor,
+        signature = signature,
+        readyAt = readyAt,
+      }
+      return
+    end
+    switchAt[name] = nil
+    switchDuration[name] = nil
+  end
+  pendingAnchors[name] = nil
+  publishAnchor(name, decorateAnchor(anchor, "after"))
+end
+
+local function flushPendingAnchors()
+  if next(pendingAnchors) == nil then
+    return
+  end
+  local now = noctalia.nowMs()
+  for name, pending in pairs(pendingAnchors) do
+    if now >= pending.readyAt then
+      pendingAnchors[name] = nil
+      switchAt[name] = nil
+      switchDuration[name] = nil
+      if desiredKey[name] == pending.signature and analyzedKey[name] == pending.signature then
+        publishAnchor(name, decorateAnchor(pending.anchor, "after"))
+      end
+    end
+  end
+end
+
 -- Legacy fallback used only when python3/depth_helper.py is unavailable.
 local function finalizeAnchor(
   name, raw, depthRaw, cols, rows, outW, outH, uiScale,
   clockSize, margin, fracW, fracH, subjectWeight
 )
-  local anchor = computeAnchor(
+  return computeAnchor(
     raw, cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH,
     depthRaw, subjectWeight / 100
   )
-  publishAnchor(name, anchor)
 end
 
 local function parseAnalyzerResult(result)
@@ -949,8 +1030,7 @@ local function startAnalyze(
     end
     analyzeFailures[name] = nil
     analyzedKey[name] = signature
-    publishAnchor(name, anchor)
-    rememberAnchor(signature, anchor, path)
+    completeAnchor(name, signature, path, anchor)
   end, 20000)
   if launched == false then
     jobs[name] = nil
@@ -1014,12 +1094,12 @@ local function startSampling(
         return
       end
       jobs[name] = nil
-      finalizeAnchor(
+      local anchor = finalizeAnchor(
         name, raw, nil, cols, rows, outW, outH, uiScale,
         clockSize, margin, fracW, fracH, subjectWeight
       )
       analyzedKey[name] = signature
-      rememberAnchor(signature, anchors[name], path)
+      completeAnchor(name, signature, path, anchor)
       return
     end
 
@@ -1106,13 +1186,43 @@ local function scanOutputs(config)
       analyzeFailures[name] = nil
     end
   end
+  for name in pairs(wallpaperStamp) do
+    if not present[name] then
+      wallpaperStamp[name] = nil
+    end
+  end
+  for name in pairs(switchAt) do
+    if not present[name] then
+      switchAt[name] = nil
+    end
+  end
+  for name in pairs(switchDuration) do
+    if not present[name] then
+      switchDuration[name] = nil
+    end
+  end
+  for name in pairs(pendingAnchors) do
+    if not present[name] then
+      pendingAnchors[name] = nil
+    end
+  end
 
   if not config.enabled then
     for name in pairs(analyzedKey) do
       analyzedKey[name] = nil
     end
     desiredKey = {}
+    wallpaperStamp = {}
+    switchAt = {}
+    switchDuration = {}
+    pendingAnchors = {}
     clearAnchors()
+    return
+  end
+
+  if config.avoidSubjects and config.subjectWeight > 0 and not depthReady and depthStatusInFlight then
+    -- Wait for the startup/status probe so we don't publish a gradient-only
+    -- anchor that would immediately be replaced by the depth-aware one.
     return
   end
 
@@ -1129,11 +1239,13 @@ local function scanOutputs(config)
       if path == "" or outW <= 0 or outH <= 0 then
         desiredKey[name] = nil
         analyzedKey[name] = nil
+        wallpaperStamp[name] = nil
         clearAnchorFor(name)
       else
+        local fileSig = fileSignatureFor(path)
         local signature = table.concat({
           path,
-          fileSignatureFor(path),
+          fileSig,
           tostring(PLACEMENT_ALGO_VERSION),
           tostring(outW),
           tostring(outH),
@@ -1147,6 +1259,19 @@ local function scanOutputs(config)
           tostring(config.subjectWeight),
           depthTag,
         }, "|")
+        local stamp = path .. "|" .. fileSig
+        local prevStamp = wallpaperStamp[name]
+        if prevStamp == nil then
+          switchAt[name] = nil
+          switchDuration[name] = nil
+        elseif prevStamp ~= stamp then
+          switchAt[name] = noctalia.nowMs()
+          switchDuration[name] = readTransitionDurationMs()
+          pendingAnchors[name] = nil
+          jobs[name] = nil
+          analyzeFailures[name] = nil
+        end
+        wallpaperStamp[name] = stamp
         desiredKey[name] = signature
         if analyzedKey[name] ~= signature then
           local cached = getCachedAnchor(signature)
@@ -1154,7 +1279,16 @@ local function scanOutputs(config)
             jobs[name] = nil
             analyzeFailures[name] = nil
             analyzedKey[name] = signature
-            publishAnchor(name, cached)
+            local at = switchAt[name]
+            if at ~= nil then
+              local duration = switchDuration[name] or readTransitionDurationMs()
+              switchAt[name] = nil
+              switchDuration[name] = nil
+              pendingAnchors[name] = nil
+              publishAnchor(name, decorateAnchor(cached, "sync", at, duration))
+            else
+              publishAnchor(name, decorateAnchor(cached, "after"))
+            end
           else
             local job = jobs[name]
             if not (job and job.busy) then
@@ -1170,6 +1304,7 @@ local function scanOutputs(config)
       end
     end
   end
+  flushPendingAnchors()
 end
 
 local function syncLayerVisibility()
@@ -1193,7 +1328,7 @@ local intervalSet = false
 function update()
   if not intervalSet then
     intervalSet = true
-    noctalia.setUpdateInterval(500)
+    noctalia.setUpdateInterval(SERVICE_UPDATE_INTERVAL_MS)
   end
   local config = readConfig()
   if lastAvoidSubjects == nil then

@@ -6,11 +6,118 @@
 -- service.luau publishes, offsetting the centered clock by translateX/Y; a
 -- cleared or missing anchor falls back to the center of the screen.
 
+local UPDATE_INTERVAL_MS = 50
+local POST_TRANSITION_ANIM_MS = 450
+local DEFAULT_TRANSITION_MS = 1500
+
 local updateIntervalSet = false
 local lastEnabled = nil
-local lastTick = nil
-local lastAnchorKey = nil
-local lastStyleKey = nil
+local activeConfig = nil
+local targetKey = nil
+local currentX, currentY = 0, 0
+local hasPosition = false
+local anim = nil
+local frameTickActive = false
+local lastRenderKey = nil
+
+local function nowMs()
+  if type(noctalia.nowMs) == "function" then
+    local ok, value = pcall(noctalia.nowMs)
+    if ok and type(value) == "number" then
+      return value
+    end
+  end
+  return os.time() * 1000
+end
+
+local function easeInOutCubic(t)
+  if t < 0.5 then
+    return 4 * t * t * t
+  end
+  local u = -2 * t + 2
+  return 1 - (u * u * u) / 2
+end
+
+local function easeOutCubic(t)
+  local u = 1 - t
+  return 1 - u * u * u
+end
+
+local function easeProgress(easing, t)
+  if t <= 0 then
+    return 0
+  end
+  if t >= 1 then
+    return 1
+  end
+  if easing == "inOutCubic" then
+    return easeInOutCubic(t)
+  end
+  return easeOutCubic(t)
+end
+
+local function setFrameTick(active)
+  if active == frameTickActive then
+    return
+  end
+  frameTickActive = active
+  if layer ~= nil and type(layer.setNeedsFrameTick) == "function" then
+    pcall(layer.setNeedsFrameTick, active)
+  end
+end
+
+local function animationPosition(atMs)
+  if anim == nil then
+    return currentX, currentY
+  end
+  local progress = 0
+  if anim.durationMs > 0 then
+    progress = math.max(0, math.min(1, (atMs - anim.startMs) / anim.durationMs))
+  else
+    progress = 1
+  end
+  if progress >= 1 then
+    return anim.toX, anim.toY
+  end
+  local eased = easeProgress(anim.easing, progress)
+  return anim.fromX + (anim.toX - anim.fromX) * eased,
+    anim.fromY + (anim.toY - anim.fromY) * eased
+end
+
+local function startAnimation(targetDx, targetDy, anchor, atMs)
+  local fromX, fromY = currentX, currentY
+  if anim ~= nil then
+    fromX, fromY = animationPosition(atMs)
+    currentX, currentY = fromX, fromY
+  end
+  local duration = POST_TRANSITION_ANIM_MS
+  local easing = "outCubic"
+  if anchor ~= nil and anchor.motion == "sync" then
+    local configured = tonumber(anchor.durationMs) or DEFAULT_TRANSITION_MS
+    configured = math.max(100, math.min(30000, configured))
+    local at = tonumber(anchor.switchAt)
+    if at ~= nil then
+      duration = configured - (atMs - at)
+    else
+      duration = configured
+    end
+    duration = math.max(120, math.min(configured, duration))
+    easing = "inOutCubic"
+  end
+  if math.abs(fromX - targetDx) < 0.01 and math.abs(fromY - targetDy) < 0.01 then
+    currentX, currentY = targetDx, targetDy
+    anim = nil
+    setFrameTick(false)
+    return
+  end
+  anim = {
+    fromX = fromX, fromY = fromY,
+    toX = targetDx, toY = targetDy,
+    startMs = atMs, durationMs = duration, easing = easing,
+  }
+  currentX, currentY = fromX, fromY
+  setFrameTick(true)
+end
 
 local function readClockConfig()
   local sides = math.floor(tonumber(noctalia.getConfig("sides")) or 9)
@@ -291,21 +398,47 @@ local function buildClockTree(config, dx, dy, now)
   }, { clock })
 end
 
+local function styleKeyOf(config)
+  return table.concat({
+    tostring(config.clockSize),
+    tostring(config.sides),
+    tostring(config.showSeconds),
+    tostring(config.dialStyle),
+    tostring(config.hourHandStyle),
+    tostring(config.minuteHandStyle),
+    tostring(config.secondHandStyle),
+    tostring(config.dateStyle),
+  }, "|")
+end
+
+local function renderClock(config, dx, dy, now)
+  local tick = config.showSeconds and now or math.floor(now / 60)
+  local key = string.format("%d|%.2f|%.2f|%s", tick, dx, dy, styleKeyOf(config))
+  if key == lastRenderKey then
+    return
+  end
+  lastRenderKey = key
+  layer.render(buildClockTree(config, dx, dy, now))
+end
+
 function update()
   if not updateIntervalSet then
     updateIntervalSet = true
-    noctalia.setUpdateInterval(250)
+    noctalia.setUpdateInterval(UPDATE_INTERVAL_MS)
   end
 
   local config = readClockConfig()
+  activeConfig = config
   if not config.enabled then
     if lastEnabled == false then
       return
     end
     lastEnabled = false
-    lastTick = nil
-    lastAnchorKey = nil
-    lastStyleKey = nil
+    targetKey = nil
+    hasPosition = false
+    anim = nil
+    setFrameTick(false)
+    lastRenderKey = nil
     layer.render(ui.column({
       key = "root",
       flexGrow = 1,
@@ -316,44 +449,68 @@ function update()
   end
   lastEnabled = true
 
-  local now = os.time()
-  local tick = config.showSeconds and now or math.floor(now / 60)
-
   local anchor = currentAnchor()
-  local dx, dy = 0, 0
-  local anchorKey = "center"
+  local targetX, targetY = 0, 0
   if anchor ~= nil then
     local width, height = outputUiSize(outputNameOf())
     if width > 0 and height > 0 then
-      dx = anchor.x * width - width / 2
-      dy = anchor.y * height - height / 2
+      targetX = anchor.x * width - width / 2
+      targetY = anchor.y * height - height / 2
     end
-    anchorKey = string.format("%.2f,%.2f", dx, dy)
   end
 
-  local styleKey = table.concat({
-    tostring(config.clockSize),
-    tostring(config.sides),
-    tostring(config.showSeconds),
-    tostring(config.dialStyle),
-    tostring(config.hourHandStyle),
-    tostring(config.minuteHandStyle),
-    tostring(config.secondHandStyle),
-    tostring(config.dateStyle),
-  }, "|")
+  local newTargetKey = string.format("%.3f,%.3f", targetX, targetY)
+  local atMs = nowMs()
+  if newTargetKey ~= targetKey then
+    targetKey = newTargetKey
+    if not hasPosition then
+      currentX, currentY = targetX, targetY
+      hasPosition = true
+      anim = nil
+      setFrameTick(false)
+    else
+      startAnimation(targetX, targetY, anchor, atMs)
+    end
+  end
 
-  if tick == lastTick and anchorKey == lastAnchorKey and styleKey == lastStyleKey then
+  if anim ~= nil then
+    if atMs - anim.startMs >= anim.durationMs then
+      currentX, currentY = anim.toX, anim.toY
+      anim = nil
+      setFrameTick(false)
+    else
+      currentX, currentY = animationPosition(atMs)
+    end
+  else
+    currentX, currentY = targetX, targetY
+  end
+
+  renderClock(config, currentX, currentY, os.time())
+end
+
+function onFrameTick(deltaMs)
+  if activeConfig == nil or not activeConfig.enabled then
+    setFrameTick(false)
     return
   end
-  lastTick = tick
-  lastAnchorKey = anchorKey
-  lastStyleKey = styleKey
-  layer.render(buildClockTree(config, dx, dy, now))
+  if anim == nil then
+    setFrameTick(false)
+    return
+  end
+  local atMs = nowMs()
+  if atMs - anim.startMs >= anim.durationMs then
+    currentX, currentY = anim.toX, anim.toY
+    anim = nil
+    setFrameTick(false)
+  else
+    currentX, currentY = animationPosition(atMs)
+  end
+  renderClock(activeConfig, currentX, currentY, os.time())
 end
 
 function onConfigChanged()
   lastEnabled = nil
-  lastTick = nil
-  lastAnchorKey = nil
-  lastStyleKey = nil
+  targetKey = nil
+  lastRenderKey = nil
+  activeConfig = nil
 end
