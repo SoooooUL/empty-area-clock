@@ -11,7 +11,7 @@
 
 ## Requirements
 
-自动定位本身需要 **ImageMagick**（`magick` 或 `convert`）或 **ffmpeg** 之一，用来在壁纸变化时把壁纸缩成小尺寸 RGB 采样帧。两者都没有或采样失败时，时钟居中显示，不影响外观。
+自动定位需要 **ImageMagick**（`magick` 或 `convert`）或 **ffmpeg** 之一，用来在壁纸变化时把壁纸缩成小尺寸 RGB 采样帧。定位评分默认交给 **`python3`** 运行 `depth_helper.py analyze`（纯标准库，不需要 numpy/onnxruntime/venv），这样 Luau 异步回调只解析一小段 JSON，不会超过 Noctalia 的 25 ms 回调 CPU 预算；频繁换壁纸也不会因回调超时卡住或被自动禁用。`python3` 不可用时会退回内置 Lua 计算。RGB 采样工具缺失或采样失败时，时钟居中显示，不影响外观。
 
 **避开主体（可选，默认开启）**额外需要 `python3`（带 `venv`/`pip`）。首次使用时服务会自动创建隔离虚拟环境并安装 `numpy`/`onnxruntime`/`Pillow`，再从 Hugging Face 下载约 99 MB 的 [Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small) ONNX 模型（Apache-2.0）到插件数据目录。安装完成后每张壁纸的深度结果会缓存复用。离线模式或关闭 `auto_setup_depth` 时不会下载，只使用纯梯度定位；模型未就绪期间也会回退纯梯度定位。
 
@@ -50,9 +50,10 @@
   其中 `foreground_fraction` 是窗口内 `depth >= 0.3`（对应官方 `wallpaper_depth` 默认阈值 30%）的格子占比；在所有满足边缘留白的窗口位置里取最小值。皮肤/衣服内部梯度低但深度接近 1，会被深度项推开；背景天空/远景 `d` 接近 0。深度不可用时退化为原来的 `mean(energy)` 最小。
 - **深度模型**：`depth_helper.py` 改编自 Noctalia 官方 `wallpaper_depth` 插件（MIT），使用相同的 Depth Anything V2 Small ONNX 模型（固定 revision 与 SHA-256 校验）、`518` 输入长边和 `14` patch 尺寸。模型推理按壁纸原始宽高比运行，结果按 `fill_mode` 镜像到与 RGB 相同的采样网格；每张壁纸按内容 SHA-256 缓存在 `<pluginDataDir>/cache/depth/`，最多保留 16 份。
 - **安装与回退**：首次自动在 `<pluginDataDir>/runtime/.venv` 建 venv 并 `pip install numpy onnxruntime Pillow`。安装进度写在 `<pluginDataDir>/setup-operation.json`；成功后服务会重新跑一次 `status` 验证并自动重新定位所有输出。`shell.offline_mode` 为真、缺少 `python3`、或关闭 `auto_setup_depth` 时跳过安装，继续纯梯度定位。模型/依赖如果损坏，该壁纸会回退纯梯度并在日志里记录原因。
+- **位置缓存（绑定壁纸）**：每次分析成功后，按 `壁纸路径 + 文件 size:mtime + 输出分辨率 + 时钟尺寸/留白/滑窗/采样列数/ui_scale/fill_mode/subject_weight + 深度状态 + 算法版本` 生成签名，把归一化锚点写入 `<pluginDataDir>/placement-cache.json`（最多保留 128 条，按最近使用时间淘汰）。切回分析过的壁纸时直接复用缓存锚点，不再启动 ImageMagick/深度/分析进程；只有壁纸文件变化、显示器/参数变化或删除缓存文件时才重新计算。
 - **多显示器**：每个 connector 单独分析并发布 `clock_anchors[connector]`；每个输出的 layer 实例读自己的锚点。显示器被移除时对应条目会被清理。
 - **刷新时机**：服务每 0.5 s 检查壁纸路径、输出尺寸、缩放和设置；仅签名变化（壁纸、几何、时钟尺寸、留白、滑窗比例、采样列数、`accessibility.ui_scale`、填充模式、`subject_weight`、深度是否可用）时重新采样。时钟每秒重绘只在秒变化或锚点变化时触发。
-- **进程**：每次需要采样时启动一次短命的 `magick` / `convert` / `ffmpeg`；启用主体避让时再启动一次短命的 `python3 depth_helper.py sample`（首次会在后台另起 `setup` 进程），无常驻进程。采样文件写在插件数据目录。
+- **进程**：每次需要采样时启动一次短命的 `magick` / `convert` / `ffmpeg`；随后启动一次短命的 `python3 depth_helper.py analyze` 计算定位锚点；启用主体避让时再启动一次短命的 `python3 depth_helper.py sample`（首次会在后台另起 `setup` 进程），无常驻进程。所有异步回调返回前只做签名检查和 JSON 解析；快速连续换壁纸时旧任务结果按签名丢弃，只有分析成功后才写入 `analyzedKey` 并更新锚点，避免停在旧位置。
 - **回退**：没有 RGB 采样工具、采样失败或壁纸路径为空时，锚点被清空，时钟回到屏幕中央，不会停留在旧壁纸的位置。深度采样失败时保留纯梯度定位结果。
 - **局限**：深度模型是相对深度估计，不保证在所有插画/照片上完美分割；可通过 `subject_weight` 调整严格程度，0 关闭。滑窗大小默认等于时钟占屏尺寸，想更严格避开主体可调大 `placement_window_width` / `placement_window_height`。视频壁纸由 ffmpeg 取第一帧分析。
 - **配色**：表盘 SVG 沿用 Cookie Clock 的深色曲奇底，指针与日期气泡使用当前 Noctalia 配色角色（`primary` / `tertiary` / `secondary` 等），跟随主题切换。
