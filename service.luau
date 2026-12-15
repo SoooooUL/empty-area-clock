@@ -23,9 +23,9 @@ local VIDEO_EXTENSIONS = { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".m4v" }
 local SETUP_POLL_DELAY_MS = 800
 local SUBJECT_DEPTH_THRESHOLD = 0.3
 local PLACEMENT_ALGO_VERSION = 1
-local CACHE_VERSION = 1
-local CACHE_MAX_ENTRIES = 128
+local CACHE_VERSION = 2
 local SERVICE_UPDATE_INTERVAL_MS = 100
+local HASH_TIMEOUT_MS = 15000
 local DEFAULT_TRANSITION_MS = 1500
 
 local anchors = {}          -- connector -> { x, y, w, h, score, depth } (normalized)
@@ -46,7 +46,6 @@ local tools = nil
 -- Depth model state ---------------------------------------------------------
 local depthReady = false
 local depthChecked = false
-local depthEpoch = 0
 local depthStatusInFlight = false
 local depthSetupBusy = false
 local depthSetupAttempted = false
@@ -59,8 +58,8 @@ local depthHelperPath = nil
 local depthOperationPath = nil
 local lastAvoidSubjects = nil
 local lastAutoSetupDepth = nil
-local anchorCache = nil
-local cacheDirty = false
+local hashCache = {}        -- path -> { stamp = fileSig, hash = sha256 }
+local hashJobs = {}         -- connector -> { stamp = fileSig, path = path }
 
 local function readConfig()
   return {
@@ -522,18 +521,39 @@ local function clearAnchorFor(name)
   publishAnchors()
 end
 
--- Per-wallpaper placement cache --------------------------------------------
--- Anchors are keyed by wallpaper path + file size/mtime + output geometry +
--- placement settings + algorithm/depth epoch. Switching back to a previously
--- analysed wallpaper reuses its anchor without spawning sampling/analysis
--- processes again; the cache survives restarts in pluginDataDir.
+-- Per-wallpaper placement cache (content-hash buckets) ----------------------
+-- Each wallpaper's anchor variants live in cache/placements/<sha256>.json:
+-- {version=2, hash=..., path=..., updatedAt=..., variants={[variantKey]=anchor}}.
+-- Wallpaper identity is the file content SHA-256, so renamed files and
+-- same-named different wallpapers map correctly. precompute.py writes this
+-- same format for incremental batch precomputation.
 
-local function cacheFilePath()
+local function placementFilePath(hash)
   local base = noctalia.pluginDataDir()
   if not base then
     return nil
   end
-  return base .. "/placement-cache.json"
+  return base .. "/cache/placements/" .. sanitizeName(tostring(hash)) .. ".json"
+end
+
+local function readPlacementDoc(hash)
+  local file = placementFilePath(hash)
+  if not file or type(noctalia.readFile) ~= "function" then
+    return nil
+  end
+  local okRead, raw = pcall(noctalia.readFile, file)
+  if not okRead or type(raw) ~= "string" or raw == "" then
+    return nil
+  end
+  if type(noctalia.json) ~= "table" or type(noctalia.json.decode) ~= "function" then
+    return nil
+  end
+  local ok, decoded = pcall(noctalia.json.decode, raw)
+  if ok and type(decoded) == "table" and tonumber(decoded.version) == CACHE_VERSION
+      and type(decoded.variants) == "table" then
+    return decoded
+  end
+  return nil
 end
 
 local function decodeAnchorEntry(entry)
@@ -553,92 +573,59 @@ local function decodeAnchorEntry(entry)
   }
 end
 
-local function loadAnchorCache()
-  if anchorCache ~= nil then
-    return anchorCache
+local function getCachedAnchor(hash, variantKey)
+  local doc = readPlacementDoc(hash)
+  if not doc then
+    return nil
   end
-  anchorCache = {}
-  local path = cacheFilePath()
-  if not path or type(noctalia.readFile) ~= "function" then
-    return anchorCache
-  end
-  local raw = noctalia.readFile(path)
-  if type(raw) ~= "string" or raw == "" then
-    return anchorCache
-  end
-  if type(noctalia.json) ~= "table" or type(noctalia.json.decode) ~= "function" then
-    return anchorCache
-  end
-  local ok, decoded = pcall(noctalia.json.decode, raw)
-  if ok and type(decoded) == "table" and tonumber(decoded.version) == CACHE_VERSION
-      and type(decoded.entries) == "table" then
-    for key, entry in pairs(decoded.entries) do
-      if type(key) == "string" then
-        local anchor = decodeAnchorEntry(entry)
-        if anchor then
-          anchor.savedAt = tonumber(entry.savedAt) or 0
-          anchor.path = type(entry.path) == "string" and entry.path or ""
-          anchorCache[key] = anchor
-        end
-      end
-    end
-  end
-  return anchorCache
+  return decodeAnchorEntry(doc.variants[variantKey])
 end
 
-local function getCachedAnchor(signature)
-  local cache = loadAnchorCache()
-  return decodeAnchorEntry(cache[signature])
-end
-
-local function rememberAnchor(signature, anchor, path)
-  local cache = loadAnchorCache()
-  cache[signature] = {
-    x = anchor.x, y = anchor.y, w = anchor.w, h = anchor.h,
-    score = anchor.score or 0,
-    energy = anchor.energy or 0,
-    depth = anchor.depth or 0,
-    subject = anchor.subject or 0,
-    path = path or "",
-    savedAt = type(noctalia.nowMs) == "function" and noctalia.nowMs() or 0,
-  }
-  cacheDirty = true
-end
-
-local function saveAnchorCache()
-  if not cacheDirty or anchorCache == nil then
-    return
-  end
-  local path = cacheFilePath()
-  if not path or type(noctalia.writeFile) ~= "function" then
+local function rememberAnchor(hash, variantKey, anchor, path)
+  local file = placementFilePath(hash)
+  if not file or type(noctalia.writeFile) ~= "function" then
     return
   end
   if type(noctalia.json) ~= "table" or type(noctalia.json.encode) ~= "function" then
     return
   end
-  local keys = {}
-  for key in pairs(anchorCache) do
-    table.insert(keys, key)
+  local base = noctalia.pluginDataDir()
+  if base and type(noctalia.mkdirAll) == "function" then
+    noctalia.mkdirAll(base .. "/cache/placements")
   end
-  if #keys > CACHE_MAX_ENTRIES then
-    table.sort(keys, function(a, b)
-      return (anchorCache[a].savedAt or 0) < (anchorCache[b].savedAt or 0)
-    end)
-    for index = 1, #keys - CACHE_MAX_ENTRIES do
-      anchorCache[keys[index]] = nil
+  local doc = readPlacementDoc(hash) or { version = CACHE_VERSION, hash = hash, variants = {} }
+  doc.version = CACHE_VERSION
+  doc.hash = hash
+  doc.path = path or ""
+  local now = type(noctalia.nowMs) == "function" and noctalia.nowMs() or 0
+  doc.updatedAt = now
+  doc.variants = type(doc.variants) == "table" and doc.variants or {}
+  doc.variants[variantKey] = {
+    x = anchor.x, y = anchor.y, w = anchor.w, h = anchor.h,
+    score = anchor.score or 0,
+    energy = anchor.energy or 0,
+    depth = anchor.depth or 0,
+    subject = anchor.subject or 0,
+    savedAt = now,
+  }
+  -- Keep per-wallpaper variant growth bounded when settings change often.
+  local count, oldestKey, oldestSaved = 0, nil, math.huge
+  for key, value in pairs(doc.variants) do
+    count = count + 1
+    local saved = tonumber(value.savedAt) or 0
+    if saved < oldestSaved then
+      oldestSaved = saved
+      oldestKey = key
     end
   end
-  local okEncoded, encoded = pcall(noctalia.json.encode, {
-    version = CACHE_VERSION,
-    entries = anchorCache,
-  })
+  if count > 64 and oldestKey ~= nil then
+    doc.variants[oldestKey] = nil
+  end
+  local okEncoded, encoded = pcall(noctalia.json.encode, doc)
   if not okEncoded or type(encoded) ~= "string" then
     return
   end
-  local okWrite, written = pcall(noctalia.writeFile, path, encoded .. "\n")
-  if okWrite and written ~= false then
-    cacheDirty = false
-  end
+  pcall(noctalia.writeFile, file, encoded .. "\n")
 end
 
 -- Depth model helpers -------------------------------------------------------
@@ -663,6 +650,62 @@ local function depthPaths()
     end
   end
   return depthHelperPath, depthOperationPath
+end
+
+local function parseHashOutput(result, fromSha256sum)
+  if not result or result.exitCode ~= 0 or type(result.stdout) ~= "string" then
+    return nil
+  end
+  if fromSha256sum then
+    local value = string.match(result.stdout, "^(%x+)")
+    if value and #value == 64 then
+      return string.lower(value)
+    end
+    return nil
+  end
+  if type(noctalia.json) ~= "table" or type(noctalia.json.decode) ~= "function" then
+    return nil
+  end
+  local ok, decoded = pcall(noctalia.json.decode, result.stdout)
+  if ok and type(decoded) == "table" and type(decoded.hash) == "string"
+      and #decoded.hash == 64 then
+    return string.lower(decoded.hash)
+  end
+  return nil
+end
+
+local function startHash(name, path, stamp)
+  local helper = depthPaths()
+  local base = noctalia.pluginDataDir()
+  local argv = nil
+  local fromSha256sum = false
+  if helper ~= "" and hasCommand("python3") then
+    argv = { "python3", helper, "--data-dir", base or "", "hash", "--file", path }
+  elseif hasCommand("sha256sum") then
+    argv = { "sha256sum", path }
+    fromSha256sum = true
+  else
+    return false
+  end
+  hashJobs[name] = { stamp = stamp, path = path }
+  local launched = noctalia.runAsync(argv, function(result)
+    local job = hashJobs[name]
+    if not job or job.stamp ~= stamp then
+      return
+    end
+    hashJobs[name] = nil
+    local hash = parseHashOutput(result, fromSha256sum)
+    if hash == nil then
+      hash = "path-" .. sanitizeName(path) .. "-" .. sanitizeName(stamp)
+      noctalia.log("empty-area-clock: wallpaper hash failed for " .. path .. "; using path-based key")
+    end
+    hashCache[path] = { stamp = stamp, hash = hash }
+  end, HASH_TIMEOUT_MS)
+  if launched == false then
+    hashJobs[name] = nil
+    return false
+  end
+  return true
 end
 
 local function tr(key, fallback, subst)
@@ -712,7 +755,6 @@ local function setDepthReady(ready)
     return
   end
   depthReady = ready
-  depthEpoch = depthEpoch + 1
 end
 
 local function startDepthStatus()
@@ -900,8 +942,8 @@ local function publishAnchor(name, anchor)
   ))
 end
 
-local function completeAnchor(name, signature, path, anchor)
-  rememberAnchor(signature, anchor, path)
+local function completeAnchor(name, signature, hash, variantKey, path, anchor)
+  rememberAnchor(hash, variantKey, anchor, path)
   local at = switchAt[name]
   local duration = switchDuration[name] or readTransitionDurationMs()
   if at ~= nil then
@@ -977,7 +1019,7 @@ end
 -- the Luau async callback only parses a tiny JSON object and stays far below
 -- Noctalia's 25 ms callback CPU budget.
 local function startAnalyze(
-  name, signature, path, rgbTarget, depthTarget, useDepthNow,
+  name, signature, hash, variantKey, path, rgbTarget, depthTarget, useDepthNow,
   cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight
 )
   local helper = depthPaths()
@@ -1030,7 +1072,7 @@ local function startAnalyze(
     end
     analyzeFailures[name] = nil
     analyzedKey[name] = signature
-    completeAnchor(name, signature, path, anchor)
+    completeAnchor(name, signature, hash, variantKey, path, anchor)
   end, 20000)
   if launched == false then
     jobs[name] = nil
@@ -1038,7 +1080,7 @@ local function startAnalyze(
 end
 
 local function startSampling(
-  name, path, outW, outH, signature, cols, rows, fillMode,
+  name, path, outW, outH, signature, hash, variantKey, cols, rows, fillMode,
   clockSize, margin, fracW, fracH, uiScale, useDepth, subjectWeight
 )
   local tool = pickTool(path)
@@ -1099,13 +1141,13 @@ local function startSampling(
         clockSize, margin, fracW, fracH, subjectWeight
       )
       analyzedKey[name] = signature
-      completeAnchor(name, signature, path, anchor)
+      completeAnchor(name, signature, hash, variantKey, path, anchor)
       return
     end
 
     if not useDepth then
       startAnalyze(
-        name, signature, path, target, nil, false,
+        name, signature, hash, variantKey, path, target, nil, false,
         cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight
       )
       return
@@ -1134,13 +1176,13 @@ local function startSampling(
         noctalia.log("empty-area-clock: depth sampling failed for " .. path .. " (" .. name .. "); using gradient only")
       end
       startAnalyze(
-        name, signature, path, target, depthTarget, depthOK,
+        name, signature, hash, variantKey, path, target, depthTarget, depthOK,
         cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight
       )
     end, 60000)
     if depthLaunched == false then
       startAnalyze(
-        name, signature, path, target, nil, false,
+        name, signature, hash, variantKey, path, target, nil, false,
         cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight
       )
     end
@@ -1206,6 +1248,11 @@ local function scanOutputs(config)
       pendingAnchors[name] = nil
     end
   end
+  for name in pairs(hashJobs) do
+    if not present[name] then
+      hashJobs[name] = nil
+    end
+  end
 
   if not config.enabled then
     for name in pairs(analyzedKey) do
@@ -1216,6 +1263,7 @@ local function scanOutputs(config)
     switchAt = {}
     switchDuration = {}
     pendingAnchors = {}
+    hashJobs = {}
     clearAnchors()
     return
   end
@@ -1229,7 +1277,7 @@ local function scanOutputs(config)
   local uiScale = readUiScale()
   local fillMode = readFillMode()
   local useDepth = config.avoidSubjects and config.subjectWeight > 0 and depthReady
-  local depthTag = useDepth and ("d" .. tostring(depthEpoch)) or "g"
+  local depthTag = useDepth and "d" or "g"
   for _, output in ipairs(outputs) do
     local name = output.name
     if name then
@@ -1240,25 +1288,10 @@ local function scanOutputs(config)
         desiredKey[name] = nil
         analyzedKey[name] = nil
         wallpaperStamp[name] = nil
+        hashJobs[name] = nil
         clearAnchorFor(name)
       else
         local fileSig = fileSignatureFor(path)
-        local signature = table.concat({
-          path,
-          fileSig,
-          tostring(PLACEMENT_ALGO_VERSION),
-          tostring(outW),
-          tostring(outH),
-          tostring(config.clockSize),
-          tostring(config.margin),
-          tostring(config.fracW),
-          tostring(config.fracH),
-          tostring(config.sampleColumns),
-          string.format("%.4f", uiScale),
-          fillMode,
-          tostring(config.subjectWeight),
-          depthTag,
-        }, "|")
         local stamp = path .. "|" .. fileSig
         local prevStamp = wallpaperStamp[name]
         if prevStamp == nil then
@@ -1268,38 +1301,76 @@ local function scanOutputs(config)
           switchAt[name] = noctalia.nowMs()
           switchDuration[name] = readTransitionDurationMs()
           pendingAnchors[name] = nil
+          analyzedKey[name] = nil
+          desiredKey[name] = nil
           jobs[name] = nil
+          hashJobs[name] = nil
           analyzeFailures[name] = nil
         end
         wallpaperStamp[name] = stamp
-        desiredKey[name] = signature
-        if analyzedKey[name] ~= signature then
-          local cached = getCachedAnchor(signature)
-          if cached ~= nil then
-            jobs[name] = nil
-            analyzeFailures[name] = nil
-            analyzedKey[name] = signature
-            local at = switchAt[name]
-            if at ~= nil then
-              local duration = switchDuration[name] or readTransitionDurationMs()
-              switchAt[name] = nil
-              switchDuration[name] = nil
-              pendingAnchors[name] = nil
-              publishAnchor(name, decorateAnchor(cached, "sync", at, duration))
-            else
-              publishAnchor(name, decorateAnchor(cached, "after"))
-            end
-          else
-            local job = jobs[name]
-            if not (job and job.busy) then
-              local cols, rows = sampleDimensions(outW, outH, config.sampleColumns)
-              startSampling(
-                name, path, outW, outH, signature, cols, rows, fillMode,
-                config.clockSize, config.margin, config.fracW, config.fracH, uiScale,
-                useDepth, config.subjectWeight
-              )
+
+        local hash = nil
+        local cachedHash = hashCache[path]
+        if cachedHash ~= nil and cachedHash.stamp == stamp then
+          hash = cachedHash.hash
+        else
+          local hj = hashJobs[name]
+          if hj == nil or hj.stamp ~= stamp then
+            local started = startHash(name, path, stamp)
+            if not started then
+              hash = "path-" .. sanitizeName(path) .. "-" .. sanitizeName(stamp)
+              hashCache[path] = { stamp = stamp, hash = hash }
             end
           end
+        end
+
+        if hash ~= nil then
+          local variantKey = table.concat({
+            tostring(PLACEMENT_ALGO_VERSION),
+            tostring(outW),
+            tostring(outH),
+            tostring(config.clockSize),
+            tostring(config.margin),
+            tostring(config.fracW),
+            tostring(config.fracH),
+            tostring(config.sampleColumns),
+            string.format("%.4f", uiScale),
+            fillMode,
+            tostring(config.subjectWeight),
+            depthTag,
+          }, "|")
+          local signature = hash .. "|" .. variantKey
+          desiredKey[name] = signature
+          if analyzedKey[name] ~= signature then
+            local cached = getCachedAnchor(hash, variantKey)
+            if cached ~= nil then
+              jobs[name] = nil
+              analyzeFailures[name] = nil
+              analyzedKey[name] = signature
+              local at = switchAt[name]
+              if at ~= nil then
+                local duration = switchDuration[name] or readTransitionDurationMs()
+                switchAt[name] = nil
+                switchDuration[name] = nil
+                pendingAnchors[name] = nil
+                publishAnchor(name, decorateAnchor(cached, "sync", at, duration))
+              else
+                publishAnchor(name, decorateAnchor(cached, "after"))
+              end
+            else
+              local job = jobs[name]
+              if not (job and job.busy) then
+                local cols, rows = sampleDimensions(outW, outH, config.sampleColumns)
+                startSampling(
+                  name, path, outW, outH, signature, hash, variantKey, cols, rows, fillMode,
+                  config.clockSize, config.margin, config.fracW, config.fracH, uiScale,
+                  useDepth, config.subjectWeight
+                )
+              end
+            end
+          end
+        else
+          desiredKey[name] = nil
         end
       end
     end
@@ -1342,7 +1413,6 @@ function update()
   pollDepthSetup()
   ensureDepth(config)
   scanOutputs(config)
-  saveAnchorCache()
 end
 
 function onOutputsChanged()
@@ -1350,7 +1420,6 @@ function onOutputsChanged()
   pollDepthSetup()
   ensureDepth(config)
   scanOutputs(config)
-  saveAnchorCache()
 end
 
 function onConfigChanged()
@@ -1379,5 +1448,4 @@ function onConfigChanged()
   pollDepthSetup()
   ensureDepth(config)
   scanOutputs(config)
-  saveAnchorCache()
 end

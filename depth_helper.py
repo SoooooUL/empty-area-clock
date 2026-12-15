@@ -4,8 +4,9 @@
 Adapted from Noctalia's official wallpaper_depth plugin (MIT). It bootstraps an
 isolated Python runtime and the Depth Anything V2 Small ONNX model, caches the
 normalized relative depth map per wallpaper, and emits a small uint8 depth
-sample aligned with the clock placement grid. The pure-stdlib "analyze"
-subcommand computes the final placement anchor off the Luau callback thread.
+sample aligned with the clock placement grid. The pure-stdlib "hash" and
+"analyze" subcommands compute the wallpaper content hash and final placement
+anchor off the Luau callback thread.
 
 Depth values are min-max normalized to 0..1 where higher means closer to the
 camera (foreground); 0 is the farthest background.
@@ -525,6 +526,8 @@ def parse_args() -> argparse.Namespace:
     analyze_parser.add_argument("--frac-w", type=float, default=0.0)
     analyze_parser.add_argument("--frac-h", type=float, default=0.0)
     analyze_parser.add_argument("--weight", type=float, default=0.0)
+    hash_parser = subparsers.add_parser("hash")
+    hash_parser.add_argument("--file", required=True, type=Path)
     return parser.parse_args()
 
 
@@ -566,6 +569,11 @@ def main() -> int:
                     args.weight,
                 )
             )
+        elif args.command == "hash":
+            wallpaper = args.file.expanduser()
+            if not wallpaper.is_file():
+                raise RuntimeError(f"file is missing or unreadable: {wallpaper}")
+            emit({"ok": True, "hash": sha256_file(wallpaper), "size": wallpaper.stat().st_size})
         return 0
     except Exception as error:  # Keep the Luau-facing failure one line and actionable.
         if args.command == "setup":
