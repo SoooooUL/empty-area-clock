@@ -403,11 +403,19 @@ def analyze_placement(
 
     mask_values = None
     subject_values = None
+    effective_subject_weight = subject_weight
     if depth_path is not None and depth_path.is_file() and subject_weight > 0:
         depth_raw = depth_path.read_bytes()
         if len(depth_raw) >= count:
             mask_values = [depth_raw[i] / 255.0 for i in range(count)]
             subject_values = [1.0 if value >= SUBJECT_DEPTH_THRESHOLD else 0.0 for value in mask_values]
+            coverage = sum(subject_values) / count
+            if coverage > 0.7:
+                # If the mask marks most of the frame as foreground it is no
+                # longer discriminating background from subject (e.g. busy
+                # close-ups); smoothly fall back toward smoothness/darkness.
+                confidence = max(0.25, (1.0 - coverage) / 0.3)
+                effective_subject_weight = subject_weight * confidence
 
     if frac_w > 0:
         win_w = math.floor(cols * frac_w / 100 + 0.5)
@@ -466,7 +474,7 @@ def analyze_placement(
     depth_stride = 0
     subject_prefix = None
     subject_stride = 0
-    if mask_values is not None and subject_weight > 0:
+    if mask_values is not None and effective_subject_weight > 0:
         depth_prefix, depth_stride = build_integral(mask_values)
         if subject_values is not None:
             subject_prefix, subject_stride = build_integral(subject_values)
@@ -497,7 +505,7 @@ def analyze_placement(
                 depth_mean = rect_sum(depth_prefix, depth_stride, x0, y0, right, bottom) / area
                 if subject_prefix is not None:
                     subject_mean = rect_sum(subject_prefix, subject_stride, x0, y0, right, bottom) / area
-                score = score + subject_weight * (depth_mean + subject_mean)
+                score = score + effective_subject_weight * (depth_mean + subject_mean)
             if best_score is None or score < best_score:
                 best_score = score
                 best_energy = energy_mean

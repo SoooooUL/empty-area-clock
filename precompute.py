@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import depth_helper  # noqa: E402
 
 PLUGIN_ID = "icesheep/empty-area-clock-fork"
-ALGO_VERSION = 4
+ALGO_VERSION = 5
 CACHE_VERSION = 2
 DEFAULT_WIDTH, DEFAULT_HEIGHT = 1920, 1080
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".avif", ".jxl"}
