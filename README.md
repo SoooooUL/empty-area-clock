@@ -7,7 +7,7 @@
 | Field | Value |
 | --- | --- |
 | ID | `icesheep/empty-area-clock` |
-| Entries | Service: `service`; layer: `clock` |
+| Entries | Service: `service`; layers: `clock`, `editor`; shortcut: `adjust` |
 
 ## Requirements
 
@@ -21,6 +21,20 @@
 2. 在 Settings → Plugins 启用 **Cookie Clock（自动寻空区）**。它是一个 layer 条目，启用后直接出现在桌面上，不需要再添加 desktop widget。
 3. 首次启用后如果显著性模型尚未安装，会弹出通知并在后台下载（约 176 MB）；下载期间时钟仍可用，完成后会自动重新分析并移到没有主体的背景区域。
 4. 换壁纸、插拔显示器或调整设置后，服务会自动重新分析并在片刻内把时钟移到新的位置。
+
+### 手动调整位置 / 恢复自动
+
+- **在桌面编辑器里拖**：在 Settings → Control Center 把本插件的 **「调整时钟位置」** 快捷项加到控制中心，点一下会打开全屏编辑层（背景是当前壁纸，顶部工具栏有保存/恢复自动/取消）。鼠标按住时钟拖动（也可以在背景任意处点击后拖动）调整位置，点 **保存** 会把坐标按壁纸内容哈希写入 `<pluginDataDir>/manual-positions.json`，之后这张壁纸无论改名/移动都继续使用手动位置；点 **恢复自动** 会删除当前壁纸的手动条目，回到算法自动定位（有缓存直接用缓存，没有则重新分析）。
+- **命令打开编辑器**：`noctalia msg plugin icesheep/empty-area-clock:service all edit`；关闭：`noctalia msg plugin icesheep/empty-area-clock:service all close`。
+- **命令行设置/清除**：
+  ```bash
+  python3 set_position.py --preset bottom-right      # 当前壁纸
+  python3 set_position.py --wallpaper ~/Pictures/Wallpapers/a.jpg --x 0.10 --y 0.18
+  python3 set_position.py --remove                   # 清除当前壁纸的手动位置
+  python3 set_position.py --list
+  ```
+  `--preset` 有 `top-left` / `top-right` / `bottom-left` / `bottom-right` / `center`；直接改 `manual-positions.json` 也可以，服务检测文件变化后约 100 ms 内生效，不需要重启。
+- 编辑器背景通过 `editor_stream.py` 的 Noctalia pixel-stream 伴生进程显示当前壁纸并接收拖拽事件；编辑器关闭后伴生进程会自动退出。
 
 ## Settings
 
@@ -51,7 +65,8 @@
   其中 `foreground_fraction` 是窗口内 `mask >= 0.5` 的格子占比。只要存在 `foreground_fraction == 0` 的窗口，就只在这些“零主体窗口”里取最小分；完全找不到零主体窗口时才退回上面的软评分。`mask` 中 0 是背景、1 是人物/翅膀/头发；如果全图前景占比超过 70%，说明掩码对这张满屏近景已失去背景区分度，主体项会按覆盖度平滑衰减（最低保留 25%），退回到平滑度和暗部偏好；暗部项让同样平滑的角落里优先选更暗、更不显眼的区域。掩码不可用时退化为 `mean(energy) + 暗部项` 最小。
 - **显著主体模型**：`depth_helper.py` 的运行时/下载/校验框架改编自 Noctalia 官方 `wallpaper_depth` 插件（MIT），模型换成 `jellybox/isnet-anime` 的 ISNet-Anime ONNX（固定 revision 与 SHA-256 校验，1024×1024 输入，输出 0..1 前景掩码）。结果按 `fill_mode` 对齐到与 RGB 相同的采样网格；每张壁纸按内容 SHA-256 缓存在 `<pluginDataDir>/cache/saliency/`，最多保留 16 份。
 - **安装与回退**：首次自动在 `<pluginDataDir>/runtime/.venv` 建 venv 并 `pip install numpy onnxruntime Pillow`。安装进度写在 `<pluginDataDir>/setup-operation.json`；成功后服务会重新跑一次 `status` 验证并自动重新定位所有输出。`shell.offline_mode` 为真、缺少 `python3`、或关闭 `auto_setup_depth` 时跳过安装，继续梯度 + 暗部偏好定位。模型/依赖如果损坏，该壁纸会回退并在日志里记录原因。
-- **位置缓存（按内容哈希）**：壁纸条目以壁纸文件内容的 SHA-256 标识，存放在 `<pluginDataDir>/cache/placements/<sha256>.json`，每个文件内按 `算法版本|输出宽|输出高|时钟尺寸|留白|滑窗宽%|滑窗高%|采样列数|ui_scale|fill_mode|subject_weight|深度标记` 保存不同布局变体的归一化锚点。同名不同图、改名/移动壁纸都不会串位置，也能直接复用缓存。服务在壁纸切换时后台调用 `depth_helper.py hash`（或 `sha256sum`）计算当前内容哈希后查对应缓存文件，不再加载整张缓存表；只有缓存中没有对应变体、参数变化或新壁纸时才重新采样/分析。旧的 `placement-cache.json` 不再读取，升级后首次会自动重算或可先用下方脚本预计算。
+- **位置缓存（按内容哈希）**：壁纸条目以壁纸文件内容的 SHA-256 标识，存放在 `<pluginDataDir>/cache/placements/<sha256>.json`，每个文件内按 `算法版本|输出宽|输出高|时钟尺寸|留白|滑窗宽%|滑窗高%|采样列数|ui_scale|fill_mode|subject_weight|深度标记` 保存不同布局变体的归一化锚点。同名不同图、改名/移动壁纸都不会串位置，也能直接复用缓存。服务在壁纸切换时后台调用 `depth_helper.py hash`（或 `sha256sum`）计算当前内容哈希后查对应缓存文件，不再加载整张缓存表；只有缓存中没有对应变体、参数变化或新壁纸时才重新采样/分析。旧的 `placement-cache.json` 不再读取，升级后首次会自动重算；也可先用下方脚本预计算。
+- **手动位置覆盖**：`<pluginDataDir>/manual-positions.json` 里按壁纸内容 SHA-256 保存 `{ x, y }`（归一化时钟中心）。有手动条目时服务优先于自动缓存/重新分析，直接发布手动锚点；删除条目（编辑器「恢复自动」或 `set_position.py --remove`）后立刻回到自动位置。缓存结构与 `precompute.py` 不受影响。
 - **批量预计算脚本**：`python3 precompute.py` 会自动读取 Noctalia 设置里的壁纸目录（默认递归子目录）、当前插件参数和输出分辨率（优先 `niri msg outputs` / `hyprctl monitors -j`，可用 `--width`/`--height`/`--size WxH` 覆盖），对目录内所有支持的图片/视频壁纸批量计算位置并写入同一套哈希缓存。脚本按 `cache/hashes.json`（`路径|大小:修改时间(ms)`）记录文件内容哈希：未修改文件不重复读盘哈希，已有相同内容+变体的壁纸直接跳过，重复图片自动去重，改名后的文件会命中旧内容哈希。支持 `--dry-run`（只看会算哪些）、`--force`（强制重算）、`--no-depth`（纯梯度预计算）、`--dir`（目录/可重复）、`--settings`、`--data-dir`、`--fill-mode`、`--ui-scale`、`--no-recursive`。深度模式需插件数据目录里模型/运行时已就绪（脚本会调用 `status` 检测）；未就绪时只预计算纯梯度变体。示例（自用源插件目录）：`python3 "/home/ice_sheep/Projects/noctalia自用源/empty-area-clock/precompute.py"`。
 - **切换动画**：服务每 100 ms 检测壁纸变化，时钟每 50 ms 读取新锚点并启用 layer 的逐帧 tick 做移动缓动（`clock.luau` 的 `onFrameTick`）。如果新壁纸的位置已缓存，锚点带 `motion="sync"`、`switchAt` 和 `durationMs`，时钟按 shell 的 `wallpaper.transition_duration` 剩余时长做 ease-in-out 移动，与壁纸切换动画同时开始/结束；如果壁纸没有缓存位置，服务分析完成后会等到 `switchAt + transition_duration`（壁纸切换动画结束）才发布 `motion="after"` 锚点，时钟再用约 450 ms 的 ease-out 移动过去。动画结束后自动关闭逐帧 tick，不常驻占用 CPU；检测到新的位置变化时会从当前插值位置平滑接续。
 - **多显示器**：每个 connector 单独分析并发布 `clock_anchors[connector]`；每个输出的 layer 实例读自己的锚点。显示器被移除时对应条目会被清理。
@@ -64,6 +79,7 @@
 ## 借鉴来源、许可证与 AI 声明
 
 - **时钟外观与渲染**：`faces/*.svg`、`thumbnail.webp` 与曲奇时钟绘制逻辑改编自 [imkruma/cookie-clock](https://github.com/noctalia-dev/community-plugins/tree/main/cookie-clock)（GPL-3.0-or-later；原作者 elrondforwin，包含 end-4's Illogical Impulse 的工作）。
+- **全屏编辑器与 pixel-stream 伴生进程**：`editor_stream.py` 的 pixel-stream 协议处理（socket/memfd/HELLO/REQUEST/BUFFER/FRAME）改编自 Noctalia 官方 [wallhaven 插件](https://github.com/noctalia-dev/official-plugins/tree/main/wallhaven)的 `crop_stream.py`（MIT）；`editor.luau` 的全屏层/工具栏布局参考 Noctalia 自带「桌面小组件」编辑模式。
 - **显著主体模型接入**：`depth_helper.py` 的运行时/下载框架改编自 Noctalia 官方 [wallpaper_depth](https://github.com/noctalia-dev/official-plugins/tree/main/wallpaper_depth)（MIT）；运行期下载的 ISNet-Anime 模型（`jellybox/isnet-anime` / `skytnt/anime-seg` 系，Apache-2.0）不随仓库分发。本插件已从 Depth Anything V2 Small 切换到 ISNet-Anime 显著主体分割模型。
 - **空白区定位思路**：参考 [alitura/desktop-lyrics](https://github.com/noctalia-dev/community-plugins/tree/main/desktop-lyrics)（MIT）、本地分支 `icesheep/desktop-lyrics-fixed` 与 [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) 的 least-busy 概念；本插件的梯度积分/滑窗/深度评分实现独立编写。
 - **AI 编写声明**：本插件主要代码、文档与测试由 AI 编程助手（`opencode-go/deepseek-v4.1-flash`，通过 `omp`，2026-12-15）在用户需求与反馈下编写；详见 [AI_DISCLOSURE.md](AI_DISCLOSURE.md)。

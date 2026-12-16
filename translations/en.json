@@ -85,6 +85,25 @@
       "thin": "Thin"
     }
   },
+  "editor": {
+    "open": "Adjust clock position",
+    "title": "Clock position",
+    "reading": "Reading wallpaper…",
+    "hash_failed": "Could not hash wallpaper",
+    "status_manual": "Manual position",
+    "status_auto": "Automatic position",
+    "save": "Save",
+    "restore": "Restore automatic",
+    "cancel": "Cancel",
+    "saved_title": "Clock position saved",
+    "saved_body": "This wallpaper will now use the saved manual position.",
+    "restored_title": "Automatic placement restored",
+    "restored_body": "The manual override for this wallpaper was removed.",
+    "error_title": "Clock editor",
+    "save_failed": "Could not save manual-positions.json.",
+    "restore_failed": "Could not update manual-positions.json.",
+    "unavailable": "Cannot open the editor: wallpaper or compositor tools are unavailable."
+  },
   "service": {
     "depth_setup_started": "Downloading the ~176 MB ISNet-Anime model to avoid wallpaper subjects. The clock keeps working meanwhile.",
     "depth_setup_ready": "ISNet-Anime model ready; the clock now avoids saliency subjects.",

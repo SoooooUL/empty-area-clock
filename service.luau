@@ -60,6 +60,7 @@ local lastAvoidSubjects = nil
 local lastAutoSetupDepth = nil
 local hashCache = {}        -- path -> { stamp = fileSig, hash = sha256 }
 local hashJobs = {}         -- connector -> { stamp = fileSig, path = path }
+local manualCache = { stamp = "", positions = {} }
 
 local function readConfig()
   return {
@@ -580,6 +581,55 @@ local function getCachedAnchor(hash, variantKey)
     return nil
   end
   return decodeAnchorEntry(doc.variants[variantKey])
+end
+
+-- Manual overrides ----------------------------------------------------------
+-- <data-dir>/manual-positions.json:
+-- { version = 1, positions = { [sha256] = { x = 0..1, y = 0..1, ... } } }.
+-- Written by set_position.py; re-read when its file stamp changes so changes
+-- apply without restarting the plugin. Manual entries override auto placement
+-- and do not require the saliency model or precomputed cache.
+local function manualPositionsPath()
+  local base = noctalia.pluginDataDir()
+  if not base then
+    return nil
+  end
+  return base .. "/manual-positions.json"
+end
+
+local function loadManualPositions()
+  local file = manualPositionsPath()
+  if not file then
+    manualCache = { stamp = "", positions = {} }
+    return manualCache.positions, manualCache.stamp
+  end
+  local stamp = fileSignatureFor(file)
+  if manualCache.stamp == stamp then
+    return manualCache.positions, stamp
+  end
+  local positions = {}
+  if stamp ~= "" and type(noctalia.readFile) == "function"
+      and type(noctalia.json) == "table" and type(noctalia.json.decode) == "function" then
+    local okRead, raw = pcall(noctalia.readFile, file)
+    if okRead and type(raw) == "string" and raw ~= "" then
+      local ok, doc = pcall(noctalia.json.decode, raw)
+      if ok and type(doc) == "table" and type(doc.positions) == "table" then
+        for hash, entry in pairs(doc.positions) do
+          if type(hash) == "string" and type(entry) == "table" then
+            local x, y = tonumber(entry.x), tonumber(entry.y)
+            if x ~= nil and y ~= nil then
+              positions[string.lower(hash)] = {
+                x = math.max(0, math.min(1, x)),
+                y = math.max(0, math.min(1, y)),
+              }
+            end
+          end
+        end
+      end
+    end
+  end
+  manualCache = { stamp = stamp, positions = positions }
+  return positions, stamp
 end
 
 local function rememberAnchor(hash, variantKey, anchor, path)
@@ -1284,6 +1334,7 @@ local function scanOutputs(config)
   local fillMode = readFillMode()
   local useDepth = config.avoidSubjects and config.subjectWeight > 0 and depthReady
   local depthTag = useDepth and "d" or "g"
+  local manualPositions, manualStamp = loadManualPositions()
   for _, output in ipairs(outputs) do
     local name = output.name
     if name then
@@ -1331,6 +1382,42 @@ local function scanOutputs(config)
         end
 
         if hash ~= nil then
+          local manual = manualPositions[string.lower(tostring(hash))]
+          if manual ~= nil then
+            local signature = table.concat({
+              "manual",
+              tostring(hash),
+              tostring(manualStamp),
+              tostring(outW),
+              tostring(outH),
+              string.format("%.4f", uiScale),
+              tostring(config.clockSize),
+            }, "|")
+            desiredKey[name] = signature
+            if analyzedKey[name] ~= signature then
+              jobs[name] = nil
+              analyzeFailures[name] = nil
+              analyzedKey[name] = signature
+              local anchor = {
+                x = manual.x,
+                y = manual.y,
+                w = math.max(0, math.min(1, (config.clockSize * uiScale) / math.max(1, outW))),
+                h = math.max(0, math.min(1, (config.clockSize * uiScale) / math.max(1, outH))),
+                score = 0, energy = 0, depth = 0, subject = 0,
+              }
+              local at = switchAt[name]
+              if at ~= nil then
+                local duration = switchDuration[name] or readTransitionDurationMs()
+                switchAt[name] = nil
+                switchDuration[name] = nil
+                pendingAnchors[name] = nil
+                publishAnchor(name, decorateAnchor(anchor, "sync", at, duration))
+              else
+                pendingAnchors[name] = nil
+                publishAnchor(name, decorateAnchor(anchor, "after"))
+              end
+            end
+          else
           local variantKey = table.concat({
             tostring(PLACEMENT_ALGO_VERSION),
             tostring(outW),
@@ -1376,6 +1463,7 @@ local function scanOutputs(config)
               end
             end
           end
+          end
         else
           desiredKey[name] = nil
         end
@@ -1402,6 +1490,21 @@ local function syncLayerVisibility()
 end
 
 local intervalSet = false
+
+function onIpc(event, _payload)
+  if type(noctalia.layer) ~= "table" then
+    return
+  end
+  if event == "edit" or event == "adjust" then
+    if type(noctalia.layer.show) == "function" then
+      noctalia.layer.show("editor")
+    end
+  elseif event == "close" or event == "close-edit" then
+    if type(noctalia.layer.hide) == "function" then
+      noctalia.layer.hide("editor")
+    end
+  end
+end
 
 function update()
   if not intervalSet then

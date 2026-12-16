@@ -51,8 +51,19 @@
 - 本插件使用梯度能量（`|dx| + |dy|`）而非灰度方差，并叠加显著主体掩码惩罚和暗部偏好；未复制其 QML/Python 代码。
 - 说明：Cookie Clock 原版本身也声明包含 end-4's Illogical Impulse 的工作（见第 1 项）。
 
-## 5. 其他
+## 5. Noctalia Wallhaven：pixel-stream 伴生进程（`editor_stream.py` 改编）
+
+- 项目：[noctalia-dev/official-plugins — wallhaven](https://github.com/noctalia-dev/official-plugins/tree/main/wallhaven) 的 `crop_stream.py`
+- 作者：Noctalia 项目（`author = "noctalia"`）
+- 许可证：MIT
+- 本项目改编的部分：
+  - `editor_stream.py` 的 pixel-stream 协议处理：Unix `SOCK_SEQPACKET` socket、`memfd` 共享缓冲、`HELLO`/`REQUEST`/`BUFFER`/`FRAME` 收发、对端 UID 校验、空闲退出与 socket 清理流程。
+  - 改为只发送当前壁纸的静态全屏背景帧，并支持图片/视频首帧；编辑器层的全屏背景与指针拖拽捕获复用此 stream。
+- 全屏编辑器层的布局/工具栏/拖动交互参考 Noctalia 自带「桌面小组件」编辑模式（`src/shell/desktop/editor/desktop_widgets_editor.cpp`），仅参考交互形式，未复制 C++ 代码。
+
+## 6. 其他
 
 - Noctalia v5 插件 API、layer/service 定义与运行时约定来自 [Noctalia](https://github.com/noctalia-dev/noctalia) 项目及官方插件文档。
 - 第三方 MIT 许可证文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 本项目整体许可证：GPL-3.0-or-later，见 `LICENSE`。
+- 手动位置编辑器（`editor.luau` / `shortcut.luau` / `set_position.py`）与 `editor_stream.py` 编写日期：2026-12-16。

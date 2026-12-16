@@ -85,6 +85,25 @@
       "thin": "细"
     }
   },
+  "editor": {
+    "open": "调整时钟位置",
+    "title": "时钟位置",
+    "reading": "正在读取壁纸…",
+    "hash_failed": "无法计算壁纸哈希",
+    "status_manual": "手动位置",
+    "status_auto": "自动位置",
+    "save": "保存",
+    "restore": "恢复自动",
+    "cancel": "取消",
+    "saved_title": "时钟位置已保存",
+    "saved_body": "这张壁纸之后会使用保存的手动位置。",
+    "restored_title": "已恢复自动定位",
+    "restored_body": "已清除这张壁纸的手动位置。",
+    "error_title": "时钟位置编辑器",
+    "save_failed": "保存 manual-positions.json 失败。",
+    "restore_failed": "更新 manual-positions.json 失败。",
+    "unavailable": "无法打开编辑器：壁纸或合成器工具不可用。"
+  },
   "service": {
     "depth_setup_started": "正在下载 ISNet-Anime 模型（约 176 MB）用于避开壁纸主体，下载期间时钟仍会按原方式定位。",
     "depth_setup_ready": "ISNet-Anime 模型已就绪，时钟现在会避开显著性主体。",

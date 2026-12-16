@@ -7,7 +7,7 @@
 
 id = "icesheep/empty-area-clock"
 name = "Cookie Clock（自动寻空区）"
-version = "1.4.4"
+version = "1.5.0"
 plugin_api = 52
 author = "icesheep"
 license = "GPL-3.0-or-later"
@@ -207,3 +207,21 @@ click_through = true
 keyboard = "none"
 output = "all"
 visible = true
+
+# Full-screen interactive position editor. Opened from the control-center
+# shortcut or `noctalia msg plugin icesheep/empty-area-clock:service all edit`.
+[[layer]]
+id = "editor"
+entry = "editor.luau"
+layer = "overlay"
+anchors = ["top", "bottom", "left", "right"]
+exclusive_zone = -1
+click_through = false
+keyboard = "on_demand"
+output = "focused"
+visible = false
+
+# Control-center tile that opens the editor.
+[[shortcut]]
+id = "adjust"
+entry = "shortcut.luau"
