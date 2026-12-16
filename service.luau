@@ -21,8 +21,8 @@ local SAMPLE_MIN_SIDE = 12
 local SAMPLE_MAX_SIDE = 192
 local VIDEO_EXTENSIONS = { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".m4v" }
 local SETUP_POLL_DELAY_MS = 800
-local SUBJECT_DEPTH_THRESHOLD = 0.3
-local PLACEMENT_ALGO_VERSION = 5
+local SUBJECT_DEPTH_THRESHOLD = 0.5
+local PLACEMENT_ALGO_VERSION = 6
 local CACHE_VERSION = 2
 local SERVICE_UPDATE_INTERVAL_MS = 100
 local HASH_TIMEOUT_MS = 15000
@@ -70,7 +70,7 @@ local function readConfig()
     fracH = math.max(0, math.min(100, tonumber(noctalia.getConfig("placement_window_height")) or 0)),
     sampleColumns = math.max(16, math.min(SAMPLE_MAX_SIDE, tonumber(noctalia.getConfig("sample_columns")) or 96)),
     avoidSubjects = noctalia.getConfig("avoid_subjects") ~= false,
-    subjectWeight = math.max(0, math.min(300, tonumber(noctalia.getConfig("subject_weight")) or 150)),
+    subjectWeight = math.max(0, math.min(300, tonumber(noctalia.getConfig("subject_weight")) or 200)),
     darknessWeight = math.max(0, math.min(60, tonumber(noctalia.getConfig("darkness_weight")) or 15)),
     autoSetupDepth = noctalia.getConfig("auto_setup_depth") ~= false,
   }

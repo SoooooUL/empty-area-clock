@@ -30,7 +30,7 @@
     },
     "subject_weight": {
       "label": "Subject avoidance strength",
-      "description": "How strongly the saliency mask pushes the clock away. 0 disables the subject term; 150 is the default; 300 is very strict."
+      "description": "How strongly the saliency mask pushes the clock away. 0 disables the subject term; 200 is the default; 300 is very strict."
     },
     "darkness_weight": {
       "label": "Darkness preference",

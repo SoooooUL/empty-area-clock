@@ -33,7 +33,7 @@
 | `placement_window_height` | `int` | `0` | 滑窗高度占输出高度百分比（0–100）；0 表示按时钟尺寸自动计算。 |
 | `sample_columns` | `int` | `96` | 采样长边分辨率（16–192，8 的倍数）；短边按输出宽高比自动算。 |
 | `avoid_subjects` | `bool` | `true` | 是否用 ISNet-Anime 显著性掩码避开前景主体；关闭后只用梯度 + 暗部偏好。 |
-| `subject_weight` | `int` | `150` | 显著性惩罚权重（0–300）。0 等于关闭主体项，150 为默认，300 非常严格。 |
+| `subject_weight` | `int` | `200` | 显著性惩罚权重（0–300）。0 等于关闭主体项，200 为默认，300 非常严格。 |
 | `darkness_weight` | `int` | `15` | 暗部偏好权重（0–60）。0 关闭，15 为默认，60 强烈偏好暗色窗口。 |
 | `auto_setup_depth` | `bool` | `true` | 模型未安装时是否自动创建 venv 并下载约 176 MB 模型；关闭后保持离线梯度 + 暗部偏好定位。 |
 | `sides` | `int` | `9` | 曲奇边数（3–20）。 |
@@ -48,7 +48,7 @@
 
 - **评分算法**：壁纸先按输出宽高比采样（默认 `crop` 居中裁剪；读取 shell 的 `wallpaper.fill_mode`，支持 `crop` / `fit` / `stretch`，`center` / `repeat` / `span` 暂按 `crop` 近似）。转亮度后算 `|dx| + |dy|` 梯度能量并建积分图；ISNet-Anime 输出 0..1 主体前景掩码，对齐到同一采样网格后也建积分图。窗口综合得分：
   `score = mean(energy) / mean(energy_all) + (subject_weight / 100) * (mean(mask) + foreground_fraction) + (darkness_weight / 100) * (mean(luminance) / 255)`
-  其中 `foreground_fraction` 是窗口内 `mask >= 0.25` 的格子占比。只要存在 `foreground_fraction == 0` 的窗口，就只在这些“零主体窗口”里取最小分；完全找不到零主体窗口时才退回上面的软评分。`mask` 中 0 是背景、1 是人物/翅膀/头发；如果全图前景占比超过 70%，说明掩码对这张满屏近景已失去背景区分度，主体项会按覆盖度平滑衰减（最低保留 25%），退回到平滑度和暗部偏好；暗部项让同样平滑的角落里优先选更暗、更不显眼的区域。掩码不可用时退化为 `mean(energy) + 暗部项` 最小。
+  其中 `foreground_fraction` 是窗口内 `mask >= 0.5` 的格子占比。只要存在 `foreground_fraction == 0` 的窗口，就只在这些“零主体窗口”里取最小分；完全找不到零主体窗口时才退回上面的软评分。`mask` 中 0 是背景、1 是人物/翅膀/头发；如果全图前景占比超过 70%，说明掩码对这张满屏近景已失去背景区分度，主体项会按覆盖度平滑衰减（最低保留 25%），退回到平滑度和暗部偏好；暗部项让同样平滑的角落里优先选更暗、更不显眼的区域。掩码不可用时退化为 `mean(energy) + 暗部项` 最小。
 - **显著主体模型**：`depth_helper.py` 的运行时/下载/校验框架改编自 Noctalia 官方 `wallpaper_depth` 插件（MIT），模型换成 `jellybox/isnet-anime` 的 ISNet-Anime ONNX（固定 revision 与 SHA-256 校验，1024×1024 输入，输出 0..1 前景掩码）。结果按 `fill_mode` 对齐到与 RGB 相同的采样网格；每张壁纸按内容 SHA-256 缓存在 `<pluginDataDir>/cache/saliency/`，最多保留 16 份。
 - **安装与回退**：首次自动在 `<pluginDataDir>/runtime/.venv` 建 venv 并 `pip install numpy onnxruntime Pillow`。安装进度写在 `<pluginDataDir>/setup-operation.json`；成功后服务会重新跑一次 `status` 验证并自动重新定位所有输出。`shell.offline_mode` 为真、缺少 `python3`、或关闭 `auto_setup_depth` 时跳过安装，继续梯度 + 暗部偏好定位。模型/依赖如果损坏，该壁纸会回退并在日志里记录原因。
 - **位置缓存（按内容哈希）**：壁纸条目以壁纸文件内容的 SHA-256 标识，存放在 `<pluginDataDir>/cache/placements/<sha256>.json`，每个文件内按 `算法版本|输出宽|输出高|时钟尺寸|留白|滑窗宽%|滑窗高%|采样列数|ui_scale|fill_mode|subject_weight|深度标记` 保存不同布局变体的归一化锚点。同名不同图、改名/移动壁纸都不会串位置，也能直接复用缓存。服务在壁纸切换时后台调用 `depth_helper.py hash`（或 `sha256sum`）计算当前内容哈希后查对应缓存文件，不再加载整张缓存表；只有缓存中没有对应变体、参数变化或新壁纸时才重新采样/分析。旧的 `placement-cache.json` 不再读取，升级后首次会自动重算或可先用下方脚本预计算。

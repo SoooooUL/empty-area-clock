@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import depth_helper  # noqa: E402
 
 PLUGIN_ID = "icesheep/empty-area-clock-fork"
-ALGO_VERSION = 5
+ALGO_VERSION = 6
 CACHE_VERSION = 2
 DEFAULT_WIDTH, DEFAULT_HEIGHT = 1920, 1080
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".avif", ".jxl"}
@@ -44,7 +44,7 @@ PLUGIN_DEFAULTS = {
     "placement_window_height": 0,
     "sample_columns": 96,
     "avoid_subjects": True,
-    "subject_weight": 150,
+    "subject_weight": 200,
     "darkness_weight": 15,
     "auto_setup_depth": True,
 }
@@ -107,7 +107,7 @@ def plugin_settings(settings: dict) -> dict:
         "frac_h": max(0, min(100, as_int(cfg["placement_window_height"], 0))),
         "sample_columns": max(16, min(192, as_int(cfg["sample_columns"], 96))),
         "avoid_subjects": as_bool(cfg["avoid_subjects"], True),
-        "subject_weight": max(0, min(300, as_int(cfg["subject_weight"], 150))),
+        "subject_weight": max(0, min(300, as_int(cfg["subject_weight"], 200))),
         "darkness_weight": max(0, min(60, as_int(cfg["darkness_weight"], 15))),
         "auto_setup_depth": as_bool(cfg["auto_setup_depth"], True),
     }

@@ -41,7 +41,7 @@ PACKAGES = (
     "Pillow>=10",
 )
 DEPTH_CACHE_KEEP = 16
-SUBJECT_DEPTH_THRESHOLD = 0.25
+SUBJECT_DEPTH_THRESHOLD = 0.5
 
 
 def sha256_file(path: Path) -> str:

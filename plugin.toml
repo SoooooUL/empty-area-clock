@@ -8,7 +8,7 @@
 
 id = "icesheep/empty-area-clock-fork"
 name = "Cookie Clock（自动寻空区·实验 Fork）"
-version = "1.4.3"
+version = "1.4.4"
 plugin_api = 52
 author = "icesheep"
 license = "GPL-3.0-or-later"
@@ -86,7 +86,7 @@ key = "subject_weight"
 type = "int"
 label_key = "settings.subject_weight.label"
 description_key = "settings.subject_weight.description"
-default = 150
+default = 200
 min = 0
 max = 300
 step = 10
