@@ -33,7 +33,7 @@ MODEL_URL = (
 MODEL_SHA256 = "f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99"
 MODEL_SIZE = 176_069_933
 INPUT_SIZE = 1024
-DEPTH_PIPELINE_VERSION = 2
+DEPTH_PIPELINE_VERSION = 4
 PYTHON_MIN = (3, 10)
 PACKAGES = (
     "numpy>=2.0",
@@ -226,11 +226,13 @@ def load_mask(data_dir: Path, wallpaper: Path) -> tuple["object", bool]:
         # ISNet-Anime takes a square 1024x1024 tensor; stretching and resizing
         # the mask back to the placement grid preserves image coordinates.
         resized = source_rgb.resize((INPUT_SIZE, INPUT_SIZE), Image.Resampling.LANCZOS)
-        pixels = np.asarray(resized, dtype=np.float32) / np.float32(255.0)
-        pixels = (pixels - np.array([0.485, 0.456, 0.406], dtype=np.float32)) / np.array(
-            [0.229, 0.224, 0.225], dtype=np.float32
-        )
-        tensor = np.transpose(pixels, (2, 0, 1))[None, ...]
+        # ISNet-Anime preprocessing per snipbg: divide by the image maximum,
+        # subtract 0.5, std=1.0 (not ImageNet normalization).
+        pixels = np.asarray(resized, dtype=np.float32)
+        peak = float(pixels.max())
+        pixels = pixels / np.float32(peak) if peak > 0.0 else np.zeros_like(pixels)
+        pixels = pixels - np.float32(0.5)
+        tensor = np.ascontiguousarray(np.transpose(pixels, (2, 0, 1))[None, ...], dtype=np.float32)
         options = ort.SessionOptions()
         options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         session = ort.InferenceSession(
@@ -245,7 +247,22 @@ def load_mask(data_dir: Path, wallpaper: Path) -> tuple["object", bool]:
             )
         if not np.isfinite(mask).all():
             raise RuntimeError("model returned a non-finite saliency mask")
+        # IS-Net exports emit an activated map; snipbg rescales it to the full
+        # 0..1 range before resizing to the placement grid.
+        low = float(mask.min())
+        high = float(mask.max())
+        mask = (mask - low) / (high - low) if high > low else np.zeros_like(mask)
         mask = np.clip(mask, 0.0, 1.0)
+        # The model input was stretched to a square; restore the wallpaper's
+        # true aspect ratio so crop/fit sampling maps back to image coordinates.
+        source_w, source_h = source_rgb.size
+        scale = INPUT_SIZE / max(source_w, source_h)
+        mask_w = max(1, round(source_w * scale))
+        mask_h = max(1, round(source_h * scale))
+        mask = np.asarray(
+            Image.fromarray(mask, mode="F").resize((mask_w, mask_h), Image.Resampling.BILINEAR),
+            dtype=np.float32,
+        )
         with tempfile.NamedTemporaryFile("wb", dir=mask_dir, delete=False) as stream:
             np.save(stream, mask, allow_pickle=False)
             temporary_mask = Path(stream.name)
