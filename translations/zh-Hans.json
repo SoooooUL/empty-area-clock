@@ -121,6 +121,17 @@
     "launch_failed": "无法启动 precompute.py。",
     "unavailable": "插件数据目录或 python3 不可用。"
   },
+  "widget": {
+    "label": "时钟",
+    "tooltip": "Cookie Clock 时钟控制与壁纸预计算"
+  },
+  "panel": {
+    "title": "Cookie Clock",
+    "adjust": "调整时钟位置",
+    "precompute_hint": "对当前壁纸目录中的所有壁纸增量计算位置。",
+    "precompute_running_detail": "正在后台运行 precompute.py…",
+    "precompute_failed_detail": "预计算失败："
+  },
   "service": {
     "depth_setup_started": "正在下载 ISNet-Anime 模型（约 176 MB）用于避开壁纸主体，下载期间时钟仍会按原方式定位。",
     "depth_setup_ready": "ISNet-Anime 模型已就绪，时钟现在会避开显著性主体。",
