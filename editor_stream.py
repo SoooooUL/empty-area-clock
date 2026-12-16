@@ -187,10 +187,14 @@ def main() -> int:
     parser.add_argument("--image", required=True)
     parser.add_argument("--width", type=int, required=True)
     parser.add_argument("--height", type=int, required=True)
+    parser.add_argument("--transparent", action="store_true", help="Serve an all-transparent RGBA frame for pointer capture only")
     args = parser.parse_args()
     socket_path = Path(args.socket)
     try:
-        frame = load_frame(Path(args.image), args.width, args.height)
+        if args.transparent:
+            frame = bytes(args.width * args.height * 4)
+        else:
+            frame = load_frame(Path(args.image), args.width, args.height)
         server = FrameServer(socket_path, args.width, args.height, frame)
     except Exception as error:
         print(f"empty-area-clock editor stream: {error}", flush=True)

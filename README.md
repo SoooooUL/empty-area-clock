@@ -34,7 +34,7 @@
   python3 set_position.py --list
   ```
   `--preset` 有 `top-left` / `top-right` / `bottom-left` / `bottom-right` / `center`；直接改 `manual-positions.json` 也可以，服务检测文件变化后约 100 ms 内生效，不需要重启。
-- 编辑器背景通过 `editor_stream.py` 的 Noctalia pixel-stream 伴生进程显示当前壁纸并接收拖拽事件；编辑器关闭后伴生进程会自动退出。
+- 编辑器背景通过 `editor_stream.py` 的 Noctalia pixel-stream 伴生进程显示当前壁纸；另有一个顶层透明 pixel-stream 专门捕获鼠标拖拽（避免壁纸/时钟预览覆盖层挡住命中测试）。编辑器关闭后伴生进程会自动退出。
 
 ## Settings
 

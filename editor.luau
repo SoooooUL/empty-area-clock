@@ -121,6 +121,7 @@ local manualPath = pluginData and (pluginData .. "/manual-positions.json") or ni
 
 local active = true
 local socketPath = nil
+local inputSocketPath = nil
 local wallpaperHash = nil
 local manualExists = false
 local hashFailed = false
@@ -629,32 +630,36 @@ function render()
     }),
   })
 
-  local toolbarWrap = ui.row({
-    key = "toolbar-wrap",
-    width = outW,
-    height = 56,
-    justify = "center",
-    align = "center",
-    translateY = -outH + TOOLBAR_TOP,
-  }, { toolbar })
-
   local stage = ui.column({
     key = "stage",
     width = outW,
     height = outH,
     align = "center",
     justify = "center",
+    translateY = -outH,
   }, { clockNode })
 
-  local overlay = ui.column({
-    key = "overlay",
+  local pointerInput = ui.pixelStream({
+    key = "pointer-input",
     width = outW,
     height = outH,
-    gap = 0,
-    align = "start",
-    clip = false,
-    translateY = -outH,
-  }, { stage, toolbarWrap })
+    path = inputSocketPath,
+    fit = "stretch",
+    onPointerDown = "onPointerDown",
+    onPointerMove = "onPointerMove",
+    onPointerUp = "onPointerUp",
+    onPointerCancel = "onPointerCancel",
+    translateY = -2 * outH,
+  })
+
+  local toolbarWrap = ui.row({
+    key = "toolbar-wrap",
+    width = outW,
+    height = 56,
+    justify = "center",
+    align = "center",
+    translateY = -3 * outH + TOOLBAR_TOP,
+  }, { toolbar })
 
   local background = ui.pixelStream({
     key = "wallpaper-stream",
@@ -662,10 +667,6 @@ function render()
     height = outH,
     path = socketPath,
     fit = "stretch",
-    onPointerDown = "onPointerDown",
-    onPointerMove = "onPointerMove",
-    onPointerUp = "onPointerUp",
-    onPointerCancel = "onPointerCancel",
   })
 
   layer.render(ui.column({
@@ -675,7 +676,7 @@ function render()
     gap = 0,
     align = "start",
     clip = true,
-  }, { background, overlay }))
+  }, { background, stage, pointerInput, toolbarWrap }))
 end
 
 -- Start companion and initial hash ------------------------------------------
@@ -689,10 +690,12 @@ do
     end
   end
   local seq = (noctalia.nowMs and noctalia.nowMs() or os.time()) % 100000000
-  socketPath = string.format(
-    "%s/empty-area-clock-edit-%s-%d.sock",
+  local baseName = string.format(
+    "%s/empty-area-clock-edit-%s-%d",
     runtimeDir, sanitizeName(outputName or "output"), seq
   )
+  socketPath = baseName .. "-bg.sock"
+  inputSocketPath = baseName .. "-input.sock"
 end
 
 function onExit()
@@ -706,6 +709,14 @@ if wallpaper ~= "" and streamPath ~= "" and type(noctalia.runAsync) == "function
     "--image", wallpaper,
     "--width", tostring(outW),
     "--height", tostring(outH),
+  })
+  noctalia.runAsync({
+    "python3", streamPath,
+    "--socket", inputSocketPath,
+    "--image", wallpaper,
+    "--width", tostring(outW),
+    "--height", tostring(outH),
+    "--transparent",
   })
 end
 
