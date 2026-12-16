@@ -115,7 +115,8 @@
     "failed_title": "Wallpaper precompute failed",
     "failed_body": "Exit code {code}: {summary}",
     "launch_failed": "Could not start precompute.py.",
-    "unavailable": "Plugin data directory or python3 is unavailable."
+    "unavailable": "Plugin data directory or python3 is unavailable.",
+    "osd_progress": "Wallpaper positions {done}/{total} ({percent}%)"
   },
   "widget": {
     "label": "Clock",
@@ -126,6 +127,7 @@
     "adjust": "Adjust clock position",
     "precompute_hint": "Computes positions incrementally for every wallpaper in the configured folder.",
     "precompute_running_detail": "Running precompute.py in the background…",
+    "precompute_progress_detail": "Running precompute.py… {done}/{total} ({percent}%)",
     "precompute_failed_detail": "Precompute failed:"
   }
 }

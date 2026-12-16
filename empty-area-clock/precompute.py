@@ -253,6 +253,12 @@ def placement_doc_path(data_dir: Path, file_hash: str) -> Path:
     return data_dir / "cache" / "placements" / f"{file_hash}.json"
 
 
+def write_progress(path: Path, payload: dict) -> None:
+    value = dict(payload)
+    value["updatedAt"] = int(time.time() * 1000)
+    save_json_atomic(path, value)
+
+
 def file_stat_key(path: Path) -> str:
     stat = path.stat()
     mtime_ms = int(stat.st_mtime * 1000 + 0.5)
@@ -284,6 +290,9 @@ def main() -> int:
     cfg = plugin_settings(settings)
     data_dir = expand_path(args.data_dir) if args.data_dir else default_data_dir()
     helper = Path(__file__).resolve().parent / "depth_helper.py"
+    progress_path = data_dir / "cache" / "precompute.progress"
+    if not args.dry_run:
+        progress_path.unlink(missing_ok=True)
     directories = wallpaper_directories(settings, args.dir)
     if not directories:
         print("No existing wallpaper directories found (pass --dir).", file=sys.stderr)
@@ -345,6 +354,18 @@ def main() -> int:
     computed = skipped = failed = duplicate = 0
     seen_pairs: set[tuple[str, str]] = set()
     seen_index_keys: set[str] = set()
+    progress = {
+        "running": True,
+        "total": len(files),
+        "done": 0,
+        "computed": 0,
+        "skipped": 0,
+        "failed": 0,
+        "duplicate": 0,
+        "current": "",
+    }
+    if not args.dry_run:
+        write_progress(progress_path, progress)
     with tempfile.TemporaryDirectory(prefix="eac-precompute-") as temporary:
         temp_dir = Path(temporary)
         for index, path in enumerate(files, 1):
@@ -425,8 +446,29 @@ def main() -> int:
             except Exception as error:
                 failed += 1
                 print(f"[error] {path}: {error}", file=sys.stderr)
+            if not args.dry_run:
+                progress.update(
+                    done=index,
+                    computed=computed,
+                    skipped=skipped,
+                    failed=failed,
+                    duplicate=duplicate,
+                    current=path.name,
+                )
+                write_progress(progress_path, progress)
     if not args.dry_run:
         save_json_atomic(hashes_path, hash_index)
+        progress.update(
+            running=False,
+            finished=True,
+            done=len(files),
+            computed=computed,
+            skipped=skipped,
+            failed=failed,
+            duplicate=duplicate,
+            current="",
+        )
+        write_progress(progress_path, progress)
     elapsed = time.monotonic() - started
     print(f"Done in {elapsed:.1f}s: computed={computed} skipped={skipped} duplicates={duplicate} failed={failed}")
     return 1 if failed and computed + skipped == 0 else 0

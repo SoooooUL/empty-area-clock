@@ -34,9 +34,25 @@ end
 local function render()
   local running = type(precomputeStatus) == "table" and precomputeStatus.running == true
   local detail = tr("panel.precompute_hint", "Computes positions incrementally for every wallpaper in the configured folder.")
+  local progressRatio = nil
   if type(precomputeStatus) == "table" then
     if running then
-      detail = tr("panel.precompute_running_detail", "Running precompute.py in the background…")
+      local done = math.max(0, math.floor(tonumber(precomputeStatus.done) or 0))
+      local total = math.max(0, math.floor(tonumber(precomputeStatus.total) or 0))
+      if total > 0 then
+        done = math.min(done, total)
+        progressRatio = math.max(0, math.min(1, done / total))
+        local percent = math.floor(progressRatio * 100 + 0.5)
+        detail = tr("panel.precompute_progress_detail", "Running precompute.py… {done}/{total} ({percent}%)", {
+          done = tostring(done), total = tostring(total), percent = tostring(percent),
+        })
+        local current = type(precomputeStatus.current) == "string" and precomputeStatus.current or ""
+        if current ~= "" then
+          detail = detail .. " · " .. current
+        end
+      else
+        detail = tr("panel.precompute_running_detail", "Running precompute.py in the background…")
+      end
     elseif type(precomputeStatus.message) == "string" and precomputeStatus.message ~= "" then
       detail = precomputeStatus.message
     elseif precomputeStatus.exitCode ~= nil and precomputeStatus.exitCode ~= 0 then
@@ -56,7 +72,7 @@ local function render()
     ui.button({ key = "close", glyph = "close", variant = "ghost", onClick = "onClosePanel" }),
   })
 
-  panel.render(ui.column({ flexGrow = 1, gap = 12, align = "stretch" }, {
+  local children = {
     header,
     ui.button({
       key = "adjust",
@@ -73,13 +89,24 @@ local function render()
       enabled = not running,
       onClick = "onPrecompute",
     }),
-    ui.label({
-      text = detail,
-      color = "on_surface_variant",
-      fontSize = 12,
-      wrap = true,
-    }),
+  }
+  if progressRatio ~= nil then
+    table.insert(children, ui.progress({
+      key = "progress",
+      progress = progressRatio,
+      height = 6,
+      radius = 3,
+      fill = "primary",
+      track = "on_surface/0.12",
+    }))
+  end
+  table.insert(children, ui.label({
+    text = detail,
+    color = "on_surface_variant",
+    fontSize = 12,
+    wrap = true,
   }))
+  panel.render(ui.column({ flexGrow = 1, gap = 12, align = "stretch" }, children))
 end
 
 function onOpen(_context)

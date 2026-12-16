@@ -61,6 +61,8 @@ local precomputePidMissingAt = nil
 local precomputeLastRequest = nil
 local precomputeInitDone = false
 local precomputeStatusKey = nil
+local precomputeOsdLastMs = 0
+local precomputeOsdLastDone = -1
 do
   if type(noctalia.state) == "table" and type(noctalia.state.get) == "function" then
     local ok, request = pcall(noctalia.state.get, "precompute_request")
@@ -1395,7 +1397,8 @@ local function precomputePaths()
   if not base then
     return nil
   end
-  return base, base .. "/cache/precompute.pid", base .. "/cache/precompute.status", base .. "/precompute.log"
+  return base, base .. "/cache/precompute.pid", base .. "/cache/precompute.status", base .. "/precompute.log",
+    base .. "/cache/precompute.progress"
 end
 
 local function publishPrecomputeStatus(status)
@@ -1403,8 +1406,10 @@ local function publishPrecomputeStatus(status)
     return
   end
   local key = string.format(
-    "%s|%s|%s|%s",
-    tostring(status.running), tostring(status.exitCode), tostring(status.message), tostring(status.startedAt)
+    "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s",
+    tostring(status.running), tostring(status.exitCode), tostring(status.message), tostring(status.startedAt),
+    tostring(status.done), tostring(status.total), tostring(status.current), tostring(status.computed),
+    tostring(status.skipped), tostring(status.failed), tostring(status.percent), tostring(status.duplicate)
   )
   if key == precomputeStatusKey then
     return
@@ -1434,12 +1439,54 @@ local function lastLogLine(path)
   return last
 end
 
+local function readPrecomputeProgress(path)
+  if type(noctalia.readFile) ~= "function" then
+    return nil
+  end
+  local ok, raw = pcall(noctalia.readFile, path)
+  if not ok or type(raw) ~= "string" or raw == "" then
+    return nil
+  end
+  if type(noctalia.json) ~= "table" or type(noctalia.json.decode) ~= "function" then
+    return nil
+  end
+  local decodedOk, decoded = pcall(noctalia.json.decode, raw)
+  if decodedOk and type(decoded) == "table" then
+    return decoded
+  end
+  return nil
+end
+
+local function updatePrecomputeOsd(done, total, ratio)
+  if type(noctalia.osd) ~= "table" or type(noctalia.osd.show) ~= "function" then
+    return
+  end
+  local now = precomputeNowMs()
+  if ratio < 1 and precomputeOsdLastMs > 0 and now - precomputeOsdLastMs < 1500 then
+    return
+  end
+  if ratio >= 1 and precomputeOsdLastDone >= total then
+    return
+  end
+  precomputeOsdLastMs = now
+  precomputeOsdLastDone = done
+  local percent = math.floor(ratio * 100 + 0.5)
+  pcall(
+    noctalia.osd.show,
+    "clock-edit",
+    tr("precompute.osd_progress", "Wallpaper positions {done}/{total} ({percent}%)", {
+      done = tostring(done), total = tostring(total), percent = tostring(percent),
+    }),
+    { progress = ratio }
+  )
+end
+
 local function startPrecompute()
   if precomputeRunning then
     notify("Cookie Clock", tr("precompute.already_body", "Precompute is already running."))
     return
   end
-  local base, pidPath, statusPath, logPath = precomputePaths()
+  local base, pidPath, statusPath, logPath, progressPath = precomputePaths()
   local pluginDir = nil
   if type(noctalia.pluginDir) == "function" then
     local ok, value = pcall(noctalia.pluginDir)
@@ -1458,6 +1505,7 @@ local function startPrecompute()
   end
   removeTempFile(pidPath)
   removeTempFile(statusPath)
+  removeTempFile(progressPath)
   local script = pluginDir .. "/precompute.py"
   local command = 'pid="$1"; status="$2"; log="$3"; data="$4"; script="$5"; '
     .. 'printf "%s\\n" "$$" > "$pid"; '
@@ -1476,7 +1524,11 @@ local function startPrecompute()
   precomputeRunning = true
   precomputeStartedAt = precomputeNowMs()
   precomputePidMissingAt = nil
-  publishPrecomputeStatus({ running = true, startedAt = precomputeStartedAt })
+  precomputeOsdLastMs = 0
+  precomputeOsdLastDone = -1
+  publishPrecomputeStatus({
+    running = true, startedAt = precomputeStartedAt, done = 0, total = 0, percent = 0,
+  })
   notify(
     tr("precompute.started_title", "Wallpaper position precompute"),
     tr("precompute.started_body", "Calculating positions for all wallpapers in the background.")
@@ -1495,7 +1547,7 @@ local function pollPrecompute()
       end
     end
   end
-  local base, pidPath, statusPath, logPath = precomputePaths()
+  local base, pidPath, statusPath, logPath, progressPath = precomputePaths()
   if not base then
     return
   end
@@ -1506,6 +1558,7 @@ local function pollPrecompute()
       precomputeStartedAt = precomputeNowMs()
     else
       removeTempFile(statusPath)
+      removeTempFile(progressPath)
     end
     publishPrecomputeStatus({ running = precomputeRunning, startedAt = precomputeRunning and precomputeStartedAt or nil })
   end
@@ -1522,6 +1575,7 @@ local function pollPrecompute()
     end
     local summary = lastLogLine(logPath)
     removeTempFile(statusPath)
+    removeTempFile(progressPath)
     precomputeRunning = false
     precomputePidMissingAt = nil
     if code == 0 then
@@ -1546,6 +1600,33 @@ local function pollPrecompute()
     })
     return
   end
+  local progress = readPrecomputeProgress(progressPath)
+  if progress ~= nil then
+    local total = math.max(0, math.floor(tonumber(progress.total) or 0))
+    local done = math.max(0, math.floor(tonumber(progress.done) or 0))
+    if total > 0 then
+      done = math.min(done, total)
+    else
+      done = 0
+    end
+    local ratio = total > 0 and math.max(0, math.min(1, done / total)) or 0
+    publishPrecomputeStatus({
+      running = true,
+      startedAt = precomputeStartedAt,
+      done = done,
+      total = total,
+      percent = ratio,
+      current = type(progress.current) == "string" and progress.current or "",
+      computed = tonumber(progress.computed) or 0,
+      skipped = tonumber(progress.skipped) or 0,
+      failed = tonumber(progress.failed) or 0,
+      duplicate = tonumber(progress.duplicate) or 0,
+      updatedAt = tonumber(progress.updatedAt) or 0,
+    })
+    if total > 0 then
+      updatePrecomputeOsd(done, total, ratio)
+    end
+  end
   if serviceFileExists(pidPath) then
     precomputePidMissingAt = nil
     return
@@ -1557,6 +1638,7 @@ local function pollPrecompute()
     elseif now - precomputePidMissingAt > 1500 then
       precomputeRunning = false
       precomputePidMissingAt = nil
+      removeTempFile(progressPath)
       local message = tr("precompute.launch_failed", "Could not start precompute.py.")
       notify(tr("precompute.failed_title", "Wallpaper precompute failed"), message, true)
       publishPrecomputeStatus({ running = false, message = message, finishedAt = now })
