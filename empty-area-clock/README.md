@@ -20,10 +20,12 @@
 1. **从本仓库作为 git 源安装**：
    ```bash
    noctalia msg plugins source add empty-area-clock git https://github.com/SoooooUL/empty-area-clock.git
+   noctalia msg plugins update empty-area-clock
+   noctalia msg plugins enable icesheep/empty-area-clock
    ```
-   然后在 Settings → Plugins 启用 **Cookie Clock（自动寻空区）**（ID `icesheep/empty-area-clock`）。仓库根目录的 `catalog.toml` 指向插件子目录 `empty-area-clock/`。
+   然后在 Settings → Plugins 启用 **Cookie Clock（自动寻空区）**（ID `icesheep/empty-area-clock`；上面的 `plugins enable` 命令也可以直接启用）。仓库根目录的 `catalog.toml` 指向插件子目录 `empty-area-clock/`。
    也可以把 `empty-area-clock/` 子目录放到本地插件目录（例如 `~/.local/share/noctalia/plugins/empty-area-clock`），或把仓库根目录作为 `path` 源（`noctalia msg plugins source add empty-area-clock path /path/to/empty-area-clock`；Noctalia 会扫描其下的 `empty-area-clock/` 子目录）。
-2. 启用 **Cookie Clock（自动寻空区）**。它是一个 layer 条目，启用后直接出现在桌面上，不需要再添加 desktop widget。
+2. 启用后它是一个 layer 条目，直接出现在桌面上，不需要再添加 desktop widget。
 3. 首次启用后如果显著性模型尚未安装，会弹出通知并在后台下载（约 176 MB）；下载期间时钟仍可用，完成后会自动重新分析并移到没有主体的背景区域。
 4. 换壁纸、插拔显示器或调整设置后，服务会自动重新分析并在片刻内把时钟移到新的位置。
 

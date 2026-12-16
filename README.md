@@ -6,9 +6,11 @@ Noctalia v5 第三方插件源。插件本体位于 [`empty-area-clock/`](empty-
 
 ```bash
 noctalia msg plugins source add empty-area-clock git https://github.com/SoooooUL/empty-area-clock.git
+noctalia msg plugins update empty-area-clock
+noctalia msg plugins enable icesheep/empty-area-clock
 ```
 
-然后在 **Settings → Plugins** 启用 **Cookie Clock（自动寻空区）**（ID：`icesheep/empty-area-clock`）。
+然后在 **Settings → Plugins** 启用 **Cookie Clock（自动寻空区）**（ID：`icesheep/empty-area-clock`；上面的 `plugins enable` 命令也可以直接启用）。
 
 要求与限制：
 
