@@ -1,19 +1,18 @@
-# Fork experiment: Cookie Clock（自动寻空区·实验）— replaces Depth Anything V2
-# Small with ISNet-Anime salient-object segmentation and adds a zero-subject
-# hard constraint + darkness preference. Based on icesheep/empty-area-clock.
+# Cookie Clock（自动寻空区）— uses ISNet-Anime salient-object segmentation
+# with a zero-subject hard constraint + gradient energy and darkness penalties.
 # Clock appearance from imkruma/cookie-clock (GPL-3.0-or-later); saliency model
 # from jellybox/isnet-anime (Apache-2.0); placement concepts from
 # alitura/desktop-lyrics, icesheep/desktop-lyrics-fixed and end-4 dots-hyprland.
 # AI assistance disclosure: see AI_DISCLOSURE.md.
 
-id = "icesheep/empty-area-clock-fork"
-name = "Cookie Clock（自动寻空区·实验 Fork）"
+id = "icesheep/empty-area-clock"
+name = "Cookie Clock（自动寻空区）"
 version = "1.4.4"
 plugin_api = 52
 author = "icesheep"
 license = "GPL-3.0-or-later"
 icon = "clock"
-description = "Experimental fork: cookie clock placement using ISNet-Anime saliency segmentation, a zero-subject hard constraint, gradient energy and darkness preference."
+description = "Cookie clock placement using ISNet-Anime saliency segmentation, a zero-subject hard constraint, gradient energy and darkness preference."
 dependencies = []
 tags = ["desktop", "clock", "wallpaper", "time"]
 

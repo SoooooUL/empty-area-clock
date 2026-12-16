@@ -30,7 +30,7 @@ except ImportError:  # pragma: no cover
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import depth_helper  # noqa: E402
 
-PLUGIN_ID = "icesheep/empty-area-clock-fork"
+PLUGIN_ID = "icesheep/empty-area-clock"
 ALGO_VERSION = 6
 CACHE_VERSION = 2
 DEFAULT_WIDTH, DEFAULT_HEIGHT = 1920, 1080

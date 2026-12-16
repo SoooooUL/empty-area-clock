@@ -1,6 +1,6 @@
 # 借鉴来源与来源说明 / Credits & Provenance
 
-本 fork 插件 `icesheep/empty-area-clock-fork`（基于 `icesheep/empty-area-clock`）在实现中直接改编或参考了以下项目。这里的清单按“直接使用的资源/代码”“算法思路参考”分开说明，便于追溯许可证义务。AI 编写声明见 [AI_DISCLOSURE.md](AI_DISCLOSURE.md)。
+本插件 `icesheep/empty-area-clock`（ISNet-Anime 显著主体分割与硬约束先在实验 fork 中验证后合并）在实现中直接改编或参考了以下项目。这里的清单按“直接使用的资源/代码”“算法思路参考”分开说明，便于追溯许可证义务。AI 编写声明见 [AI_DISCLOSURE.md](AI_DISCLOSURE.md)。
 
 ## 1. Cookie Clock：时钟外观与渲染（直接改编）
 
@@ -23,9 +23,9 @@
   - `depth_helper.py` 改编自官方插件的 `depth_helper.py`：Python 虚拟环境初始化、`pip` 依赖安装、Hugging Face 模型下载与 SHA-256 校验、`518` 模型输入长边与 `14` patch 预处理、ONNX Runtime 推理、深度图缓存与 `setup-operation.json` 状态文件格式。
   - 本项目新增了 `sample` 子命令：按屏幕宽高比/壁纸 `fill_mode` 把深度图对齐到与 RGB 采样一致的小网格，并输出原始 8 位深度帧供定位算法使用。
 - 模型：
-  - 原版 `icesheep/empty-area-clock` 使用 Depth Anything V2 Small；本 fork 将 `load_depth` 替换为 `load_mask`，改用下面的 ISNet-Anime 模型。运行时/下载/校验框架仍来自官方 `wallpaper_depth`（MIT）。
+  - 早期 `icesheep/empty-area-clock` 使用 Depth Anything V2 Small；当前实现已将 `load_depth` 替换为 `load_mask`，改用下面的 ISNet-Anime 模型。运行时/下载/校验框架仍来自官方 `wallpaper_depth`（MIT）。
 
-## 2b. ISNet-Anime：动漫显著主体分割模型（本 fork 新增）
+## 2b. ISNet-Anime：动漫显著主体分割模型（当前使用）
 
 - 模型仓库：[jellybox/isnet-anime](https://huggingface.co/jellybox/isnet-anime)（ONNX 导出，原模型来源 [skytnt/anime-seg](https://huggingface.co/skytnt/anime-seg)）
 - Revision：`d0fd06423030a3afc0c91651b1f1c5983a112a81`

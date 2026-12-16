@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""ISNet-Anime saliency helper for the empty-area-clock fork.
+"""ISNet-Anime saliency helper for the empty-area-clock plugin.
 
-The base plugin used Depth Anything V2 Small; this fork swaps in the
+Earlier versions used Depth Anything V2 Small; this plugin uses the
 Apache-2.0 ISNet-Anime salient-object segmentation model so anime characters,
 wings and hair are treated as foreground instead of background-like mid-depth.
 It bootstraps an isolated Python runtime, caches the 0..1 foreground mask per
@@ -365,7 +365,7 @@ def analyze_placement(
 ) -> dict[str, object]:
     """Find the calmest clock-sized rectangle using stdlib only.
 
-    Fork scoring: normalized gradient energy + saliency/subject avoidance +
+    Scoring: normalized gradient energy + saliency/subject avoidance +
     optional darkness preference. When any candidate window has zero subject
     cells (mask < threshold) the search picks among those clean windows only;
     otherwise it falls back to the soft score. The --depth argument now carries

@@ -1,12 +1,12 @@
-# Cookie Clock（自动寻空区·实验 Fork）
+# Cookie Clock（自动寻空区）
 
-> 实验分支（基于 `icesheep/empty-area-clock`，本目录 ID 为 `icesheep/empty-area-clock-fork`）。在保留 Cookie Clock 外观、least-busy 滑窗、缓存和切换动画的基础上，把深度图换成 **ISNet-Anime 显著主体分割模型**（Apache-2.0，176 MB ONNX），并按“零主体硬约束 + 梯度能量 + 暗部偏好”评分：先用动漫分割掩码标出人物、翅膀和头发，在完全没有前景格子的窗口里优先选分数最低的位置；没有零主体窗口时才回退软惩罚。这样对角色占满画面的插画也能把时钟放到左下等真正空白的暗部背景，而不是压在翅膀/头发边缘。
+> 在保留 Cookie Clock 外观、least-busy 滑窗、缓存和切换动画的基础上，使用 **ISNet-Anime 显著主体分割模型**（Apache-2.0，176 MB ONNX），并按“零主体硬约束 + 梯度能量 + 暗部偏好”评分：先用动漫分割掩码标出人物、翅膀和头发，在完全没有前景格子的窗口里优先选分数最低的位置；没有零主体窗口时才回退软惩罚（全图前景覆盖过高时自动衰减主体项）。这样对角色占满画面的插画也能把时钟放到真正空白的背景区域，而不是压在人物、翅膀或头发边缘。
 
 ## Plugin
 
 | Field | Value |
 | --- | --- |
-| ID | `icesheep/empty-area-clock-fork` |
+| ID | `icesheep/empty-area-clock` |
 | Entries | Service: `service`; layer: `clock` |
 
 ## Requirements
@@ -18,7 +18,7 @@
 ## Usage
 
 1. 把本目录放到 Noctalia 本地插件目录（例如 `~/.local/share/noctalia/plugins/empty-area-clock`），或作为 `path` 插件源加入（本机已加入 `my-plugins` 路径源；新增插件后刷新插件列表）。
-2. 在 Settings → Plugins 启用 **Cookie Clock（自动寻空区·实验 Fork）**。它是一个 layer 条目，启用后直接出现在桌面上，不需要再添加 desktop widget。和原版同时启用会叠两个时钟，测试时建议先停用原版。
+2. 在 Settings → Plugins 启用 **Cookie Clock（自动寻空区）**。它是一个 layer 条目，启用后直接出现在桌面上，不需要再添加 desktop widget。
 3. 首次启用后如果显著性模型尚未安装，会弹出通知并在后台下载（约 176 MB）；下载期间时钟仍可用，完成后会自动重新分析并移到没有主体的背景区域。
 4. 换壁纸、插拔显示器或调整设置后，服务会自动重新分析并在片刻内把时钟移到新的位置。
 
@@ -64,7 +64,7 @@
 ## 借鉴来源、许可证与 AI 声明
 
 - **时钟外观与渲染**：`faces/*.svg`、`thumbnail.webp` 与曲奇时钟绘制逻辑改编自 [imkruma/cookie-clock](https://github.com/noctalia-dev/community-plugins/tree/main/cookie-clock)（GPL-3.0-or-later；原作者 elrondforwin，包含 end-4's Illogical Impulse 的工作）。
-- **显著主体模型接入**：`depth_helper.py` 的运行时/下载框架改编自 Noctalia 官方 [wallpaper_depth](https://github.com/noctalia-dev/official-plugins/tree/main/wallpaper_depth)（MIT）；运行期下载的 ISNet-Anime 模型（`jellybox/isnet-anime` / `skytnt/anime-seg` 系，Apache-2.0）不随仓库分发。本 fork 不再使用 Depth Anything V2 Small。
+- **显著主体模型接入**：`depth_helper.py` 的运行时/下载框架改编自 Noctalia 官方 [wallpaper_depth](https://github.com/noctalia-dev/official-plugins/tree/main/wallpaper_depth)（MIT）；运行期下载的 ISNet-Anime 模型（`jellybox/isnet-anime` / `skytnt/anime-seg` 系，Apache-2.0）不随仓库分发。本插件已从 Depth Anything V2 Small 切换到 ISNet-Anime 显著主体分割模型。
 - **空白区定位思路**：参考 [alitura/desktop-lyrics](https://github.com/noctalia-dev/community-plugins/tree/main/desktop-lyrics)（MIT）、本地分支 `icesheep/desktop-lyrics-fixed` 与 [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) 的 least-busy 概念；本插件的梯度积分/滑窗/深度评分实现独立编写。
 - **AI 编写声明**：本插件主要代码、文档与测试由 AI 编程助手（`opencode-go/deepseek-v4.1-flash`，通过 `omp`，2026-12-15）在用户需求与反馈下编写；详见 [AI_DISCLOSURE.md](AI_DISCLOSURE.md)。
 - **完整清单**：逐项借鉴内容、许可证义务与第三方声明见 [CREDITS.md](CREDITS.md) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
