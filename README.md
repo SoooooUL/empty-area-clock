@@ -7,7 +7,7 @@
 | Field | Value |
 | --- | --- |
 | ID | `icesheep/empty-area-clock` |
-| Entries | Service: `service`; layers: `clock`, `editor`; shortcut: `adjust` |
+| Entries | Service: `service`; layers: `clock`, `editor`; shortcuts: `adjust`, `precompute` |
 
 ## Requirements
 
@@ -26,6 +26,7 @@
 
 - **在桌面编辑器里拖**：在 Settings → Control Center 把本插件的 **「调整时钟位置」** 快捷项加到控制中心，点一下会打开全屏编辑层（背景是当前壁纸，顶部工具栏有保存/恢复自动/取消）。鼠标按住时钟拖动（也可以在背景任意处点击后拖动）调整位置，点 **保存** 会把坐标按壁纸内容哈希写入 `<pluginDataDir>/manual-positions.json`，之后这张壁纸无论改名/移动都继续使用手动位置；点 **恢复自动** 会删除当前壁纸的手动条目，回到算法自动定位（有缓存直接用缓存，没有则重新分析）。
 - **命令打开编辑器**：`noctalia msg plugin icesheep/empty-area-clock:service all edit`；关闭：`noctalia msg plugin icesheep/empty-area-clock:service all close`。
+- **一键预计算全部壁纸**：在 Settings → Control Center 添加 **「计算全部壁纸位置」** 快捷项，或打开位置编辑器点工具栏里的同名按钮；也可用命令 `noctalia msg plugin icesheep/empty-area-clock:service all precompute`。服务会在后台运行 `precompute.py`（增量计算，跳过已有缓存），完成后弹出通知；运行期间快捷项/按钮显示“正在计算壁纸位置…”。日志写入 `<pluginDataDir>/precompute.log`。
 - **命令行设置/清除**：
   ```bash
   python3 set_position.py --preset bottom-right      # 当前壁纸

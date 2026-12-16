@@ -7,7 +7,7 @@
 
 id = "icesheep/empty-area-clock"
 name = "Cookie Clock（自动寻空区）"
-version = "1.6.1"
+version = "1.7.0"
 plugin_api = 52
 author = "icesheep"
 license = "GPL-3.0-or-later"
@@ -235,3 +235,8 @@ visible = false
 [[shortcut]]
 id = "adjust"
 entry = "shortcut.luau"
+
+# Control-center tile that runs precompute.py for every wallpaper.
+[[shortcut]]
+id = "precompute"
+entry = "precompute_shortcut.luau"

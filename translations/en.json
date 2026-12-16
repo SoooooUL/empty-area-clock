@@ -108,6 +108,19 @@
     "restore_failed": "Could not update manual-positions.json.",
     "unavailable": "Cannot open the editor: wallpaper or compositor tools are unavailable."
   },
+  "precompute": {
+    "label": "Precompute wallpaper positions",
+    "running": "Precomputing positions…",
+    "started_title": "Wallpaper position precompute",
+    "started_body": "Calculating positions for all wallpapers in the background.",
+    "already_body": "Precompute is already running.",
+    "done_title": "Wallpaper positions ready",
+    "done_body": "{summary}",
+    "failed_title": "Wallpaper precompute failed",
+    "failed_body": "Exit code {code}: {summary}",
+    "launch_failed": "Could not start precompute.py.",
+    "unavailable": "Plugin data directory or python3 is unavailable."
+  },
   "service": {
     "depth_setup_started": "Downloading the ~176 MB ISNet-Anime model to avoid wallpaper subjects. The clock keeps working meanwhile.",
     "depth_setup_ready": "ISNet-Anime model ready; the clock now avoids saliency subjects.",

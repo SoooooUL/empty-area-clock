@@ -108,6 +108,19 @@
     "restore_failed": "更新 manual-positions.json 失败。",
     "unavailable": "无法打开编辑器：壁纸或合成器工具不可用。"
   },
+  "precompute": {
+    "label": "计算全部壁纸位置",
+    "running": "正在计算壁纸位置…",
+    "started_title": "壁纸位置预计算",
+    "started_body": "正在后台计算所有壁纸的时钟位置。",
+    "already_body": "预计算已经在运行中。",
+    "done_title": "壁纸位置预计算完成",
+    "done_body": "{summary}",
+    "failed_title": "壁纸位置预计算失败",
+    "failed_body": "退出码 {code}：{summary}",
+    "launch_failed": "无法启动 precompute.py。",
+    "unavailable": "插件数据目录或 python3 不可用。"
+  },
   "service": {
     "depth_setup_started": "正在下载 ISNet-Anime 模型（约 176 MB）用于避开壁纸主体，下载期间时钟仍会按原方式定位。",
     "depth_setup_ready": "ISNet-Anime 模型已就绪，时钟现在会避开显著性主体。",

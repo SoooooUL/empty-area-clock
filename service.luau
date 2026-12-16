@@ -61,6 +61,36 @@ local lastAutoSetupDepth = nil
 local hashCache = {}        -- path -> { stamp = fileSig, hash = sha256 }
 local hashJobs = {}         -- connector -> { stamp = fileSig, path = path }
 local manualCache = { stamp = "", positions = {} }
+local jobSerial = 0
+local precomputeRunning = false
+local precomputeStartedAt = 0
+local precomputePidMissingAt = nil
+local precomputeLastRequest = nil
+local precomputeInitDone = false
+local precomputeStatusKey = nil
+do
+  if type(noctalia.state) == "table" and type(noctalia.state.get) == "function" then
+    local ok, request = pcall(noctalia.state.get, "precompute_request")
+    if ok and type(request) == "table" and request.id ~= nil then
+      precomputeLastRequest = request.id
+    end
+  end
+end
+local tempSession = tostring(os.time())
+do
+  if type(noctalia.nowMs) == "function" then
+    local ok, value = pcall(noctalia.nowMs)
+    if ok and type(value) == "number" then
+      tempSession = tostring(math.floor(value))
+    end
+  end
+end
+
+local function removeTempFile(path)
+  if path ~= nil and path ~= "" and type(noctalia.removeFile) == "function" then
+    pcall(noctalia.removeFile, path)
+  end
+end
 
 local function readConfig()
   return {
@@ -1103,9 +1133,13 @@ local function startAnalyze(
   local launched = noctalia.runAsync(argv, function(result)
     local job = jobs[name]
     if not job or job.key ~= signature then
+      removeTempFile(rgbTarget)
+      removeTempFile(depthTarget)
       return
     end
     jobs[name] = nil
+    removeTempFile(rgbTarget)
+    removeTempFile(depthTarget)
     if desiredKey[name] ~= signature then
       return
     end
@@ -1129,6 +1163,8 @@ local function startAnalyze(
   end, 20000)
   if launched == false then
     jobs[name] = nil
+    removeTempFile(rgbTarget)
+    removeTempFile(depthTarget)
   end
 end
 
@@ -1157,7 +1193,10 @@ local function startSampling(
     return
   end
   noctalia.mkdirAll(base)
-  local target = base .. "/wallpaper-" .. sanitizeName(name) .. ".rgb"
+  jobSerial = jobSerial + 1
+  local token = tempSession .. "-" .. tostring(jobSerial)
+  local target = base .. "/wallpaper-" .. sanitizeName(name) .. "-" .. token .. ".rgb"
+  local depthTarget = base .. "/depth-" .. sanitizeName(name) .. "-" .. token .. ".raw"
   local argv = buildCommand(tool, path, cols, rows, fillMode, target)
   local helper = depthPaths()
   local canAnalyze = helper ~= "" and hasCommand("python3")
@@ -1165,14 +1204,17 @@ local function startSampling(
   local launched = noctalia.runAsync(argv, function(result)
     local job = jobs[name]
     if not job or job.key ~= signature then
+      removeTempFile(target)
       return
     end
     if desiredKey[name] ~= signature then
       jobs[name] = nil
+      removeTempFile(target)
       return
     end
     if not result or result.exitCode ~= 0 then
       jobs[name] = nil
+      removeTempFile(target)
       analyzedKey[name] = signature
       clearAnchorFor(name)
       noctalia.log("empty-area-clock: wallpaper sampling failed for " .. path .. " (" .. name .. ")")
@@ -1181,6 +1223,7 @@ local function startSampling(
 
     if not canAnalyze then
       local raw = noctalia.readFile(target)
+      removeTempFile(target)
       if type(raw) ~= "string" or #raw < cols * rows * 3 then
         jobs[name] = nil
         analyzedKey[name] = signature
@@ -1207,7 +1250,6 @@ local function startSampling(
       return
     end
 
-    local depthTarget = base .. "/depth-" .. sanitizeName(name) .. ".raw"
     job.stage = "depth"
     local depthLaunched = noctalia.runAsync({
       "python3", helper, "--data-dir", base, "sample",
@@ -1219,10 +1261,14 @@ local function startSampling(
     }, function(depthResult)
       local current = jobs[name]
       if not current or current.key ~= signature then
+        removeTempFile(target)
+        removeTempFile(depthTarget)
         return
       end
       if desiredKey[name] ~= signature then
         jobs[name] = nil
+        removeTempFile(target)
+        removeTempFile(depthTarget)
         return
       end
       local depthOK = depthResult ~= nil and depthResult.exitCode == 0
@@ -1246,6 +1292,7 @@ local function startSampling(
   if launched == false then
     -- Host queue full and no callback will arrive; retry on a later scan.
     jobs[name] = nil
+    removeTempFile(target)
   end
 end
 
@@ -1473,6 +1520,204 @@ local function scanOutputs(config)
   flushPendingAnchors()
 end
 
+local function precomputeNowMs()
+  if type(noctalia.nowMs) == "function" then
+    local ok, value = pcall(noctalia.nowMs)
+    if ok and type(value) == "number" then
+      return value
+    end
+  end
+  return os.time() * 1000
+end
+
+local function serviceFileExists(path)
+  if type(noctalia.fileExists) ~= "function" then
+    return false
+  end
+  local ok, value = pcall(noctalia.fileExists, path)
+  return ok and value == true
+end
+
+local function precomputePaths()
+  local base = nil
+  if type(noctalia.pluginDataDir) == "function" then
+    local ok, value = pcall(noctalia.pluginDataDir)
+    if ok and type(value) == "string" and value ~= "" then
+      base = value
+    end
+  end
+  if not base then
+    return nil
+  end
+  return base, base .. "/cache/precompute.pid", base .. "/cache/precompute.status", base .. "/precompute.log"
+end
+
+local function publishPrecomputeStatus(status)
+  if type(noctalia.state) ~= "table" or type(noctalia.state.set) ~= "function" then
+    return
+  end
+  local key = string.format(
+    "%s|%s|%s|%s",
+    tostring(status.running), tostring(status.exitCode), tostring(status.message), tostring(status.startedAt)
+  )
+  if key == precomputeStatusKey then
+    return
+  end
+  precomputeStatusKey = key
+  pcall(noctalia.state.set, "precompute_status", status)
+end
+
+local function lastLogLine(path)
+  if type(noctalia.readFile) ~= "function" then
+    return ""
+  end
+  local ok, raw = pcall(noctalia.readFile, path)
+  if not ok or type(raw) ~= "string" then
+    return ""
+  end
+  local last = nil
+  for line in string.gmatch(raw, "[^\r\n]+") do
+    last = line
+  end
+  if last == nil then
+    return ""
+  end
+  if #last > 300 then
+    last = string.sub(last, -300)
+  end
+  return last
+end
+
+local function startPrecompute()
+  if precomputeRunning then
+    notify("Cookie Clock", tr("precompute.already_body", "Precompute is already running."))
+    return
+  end
+  local base, pidPath, statusPath, logPath = precomputePaths()
+  local pluginDir = nil
+  if type(noctalia.pluginDir) == "function" then
+    local ok, value = pcall(noctalia.pluginDir)
+    if ok and type(value) == "string" and value ~= "" then
+      pluginDir = value
+    end
+  end
+  if not base or not pluginDir or not hasCommand("python3") then
+    local message = tr("precompute.unavailable", "Plugin data directory or python3 is unavailable.")
+    notify("Cookie Clock", message, true)
+    publishPrecomputeStatus({ running = false, message = message, finishedAt = precomputeNowMs() })
+    return
+  end
+  if type(noctalia.mkdirAll) == "function" then
+    pcall(noctalia.mkdirAll, base .. "/cache")
+  end
+  removeTempFile(pidPath)
+  removeTempFile(statusPath)
+  local script = pluginDir .. "/precompute.py"
+  local command = 'pid="$1"; status="$2"; log="$3"; data="$4"; script="$5"; '
+    .. 'printf "%s\\n" "$$" > "$pid"; '
+    .. 'python3 "$script" --data-dir "$data" > "$log" 2>&1; rc=$?; '
+    .. 'rm -f "$pid"; printf "%s\\n" "$rc" > "$status"'
+  local launched = noctalia.runAsync({
+    "/bin/sh", "-c", command,
+    "empty-area-clock-precompute", pidPath, statusPath, logPath, base, script,
+  })
+  if not launched then
+    local message = tr("precompute.launch_failed", "Could not start precompute.py.")
+    notify("Cookie Clock", message, true)
+    publishPrecomputeStatus({ running = false, message = message, finishedAt = precomputeNowMs() })
+    return
+  end
+  precomputeRunning = true
+  precomputeStartedAt = precomputeNowMs()
+  precomputePidMissingAt = nil
+  publishPrecomputeStatus({ running = true, startedAt = precomputeStartedAt })
+  notify(
+    tr("precompute.started_title", "Wallpaper position precompute"),
+    tr("precompute.started_body", "Calculating positions for all wallpapers in the background.")
+  )
+end
+
+local function pollPrecompute()
+  if type(noctalia.state) == "table" and type(noctalia.state.get) == "function" then
+    local ok, request = pcall(noctalia.state.get, "precompute_request")
+    if ok and type(request) == "table" and request.id ~= nil and request.id ~= precomputeLastRequest then
+      precomputeLastRequest = request.id
+      if precomputeRunning then
+        notify("Cookie Clock", tr("precompute.already_body", "Precompute is already running."))
+      else
+        startPrecompute()
+      end
+    end
+  end
+  local base, pidPath, statusPath, logPath = precomputePaths()
+  if not base then
+    return
+  end
+  if not precomputeInitDone then
+    precomputeInitDone = true
+    precomputeRunning = serviceFileExists(pidPath)
+    if precomputeRunning then
+      precomputeStartedAt = precomputeNowMs()
+    else
+      removeTempFile(statusPath)
+    end
+    publishPrecomputeStatus({ running = precomputeRunning, startedAt = precomputeRunning and precomputeStartedAt or nil })
+  end
+  if not precomputeRunning then
+    return
+  end
+  if serviceFileExists(statusPath) then
+    local code = nil
+    if type(noctalia.readFile) == "function" then
+      local ok, raw = pcall(noctalia.readFile, statusPath)
+      if ok and type(raw) == "string" then
+        code = tonumber(string.match(raw, "%-?%d+"))
+      end
+    end
+    local summary = lastLogLine(logPath)
+    removeTempFile(statusPath)
+    precomputeRunning = false
+    precomputePidMissingAt = nil
+    if code == 0 then
+      notify(
+        tr("precompute.done_title", "Wallpaper positions ready"),
+        tr("precompute.done_body", "{summary}", { summary = summary })
+      )
+    else
+      notify(
+        tr("precompute.failed_title", "Wallpaper precompute failed"),
+        tr("precompute.failed_body", "Exit code {code}: {summary}", {
+          code = tostring(code or "?"), summary = summary,
+        }),
+        true
+      )
+    end
+    publishPrecomputeStatus({
+      running = false,
+      exitCode = code,
+      message = summary,
+      finishedAt = precomputeNowMs(),
+    })
+    return
+  end
+  if serviceFileExists(pidPath) then
+    precomputePidMissingAt = nil
+    return
+  end
+  local now = precomputeNowMs()
+  if now - precomputeStartedAt > 1500 then
+    if precomputePidMissingAt == nil then
+      precomputePidMissingAt = now
+    elseif now - precomputePidMissingAt > 1500 then
+      precomputeRunning = false
+      precomputePidMissingAt = nil
+      local message = tr("precompute.launch_failed", "Could not start precompute.py.")
+      notify(tr("precompute.failed_title", "Wallpaper precompute failed"), message, true)
+      publishPrecomputeStatus({ running = false, message = message, finishedAt = now })
+    end
+  end
+end
+
 local function syncLayerVisibility()
   local enabled = noctalia.getConfig("enabled") ~= false
   if enabled == layerVisible then
@@ -1503,6 +1748,8 @@ function onIpc(event, _payload)
     if type(noctalia.layer.hide) == "function" then
       noctalia.layer.hide("editor")
     end
+  elseif event == "precompute" or event == "precompute-all" then
+    startPrecompute()
   end
 end
 
@@ -1519,6 +1766,7 @@ function update()
     lastAutoSetupDepth = config.autoSetupDepth
   end
   syncLayerVisibility()
+  pollPrecompute()
   initDepthState()
   pollDepthSetup()
   ensureDepth(config)
@@ -1554,6 +1802,7 @@ function onConfigChanged()
     depthSetupNotifyPending = false
   end
   syncLayerVisibility()
+  pollPrecompute()
   initDepthState()
   pollDepthSetup()
   ensureDepth(config)

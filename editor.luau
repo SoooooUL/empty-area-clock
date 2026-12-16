@@ -571,6 +571,23 @@ function onCancel()
   noctalia.layer.hide("editor")
 end
 
+local precomputeSeq = 0
+
+function onPrecompute()
+  if not active or type(noctalia.state) ~= "table" or type(noctalia.state.set) ~= "function" then
+    return
+  end
+  local now = os.time()
+  if type(noctalia.nowMs) == "function" then
+    local ok, value = pcall(noctalia.nowMs)
+    if ok and type(value) == "number" then
+      now = math.floor(value)
+    end
+  end
+  precomputeSeq = precomputeSeq + 1
+  noctalia.state.set("precompute_request", { id = tostring(now) .. "-" .. tostring(precomputeSeq) })
+end
+
 -- Render ---------------------------------------------------------------------
 
 function render()
@@ -601,6 +618,13 @@ function render()
   end
   local canSave = wallpaperHash ~= nil
   local canRestore = wallpaperHash ~= nil and manualExists
+  local precomputeRunning = false
+  if type(noctalia.state) == "table" and type(noctalia.state.get) == "function" then
+    local ok, status = pcall(noctalia.state.get, "precompute_status")
+    if ok and type(status) == "table" and status.running == true then
+      precomputeRunning = true
+    end
+  end
   local toolbar = ui.row({
     key = "toolbar",
     fill = "surface_container/0.94",
@@ -622,6 +646,14 @@ function render()
     ui.button({
       key = "save", text = tr("editor.save"), glyph = "check",
       variant = "primary", onClick = "onSave", enabled = canSave,
+    }),
+     ui.button({
+      key = "precompute",
+      text = precomputeRunning and tr("precompute.running") or tr("precompute.label"),
+      glyph = "list-check",
+      variant = "secondary",
+      enabled = not precomputeRunning,
+      onClick = "onPrecompute",
     }),
     ui.button({
       key = "restore", text = tr("editor.restore"), glyph = "refresh",
