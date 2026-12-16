@@ -233,6 +233,23 @@ def depth_available(helper: Path, data_dir: Path) -> bool:
         return False
 
 
+def maybe_reexec_depth_python(data_dir: Path) -> None:
+    venv_python = depth_helper.runtime_python(data_dir)
+    if not venv_python.is_file():
+        return
+    if Path(os.path.abspath(sys.executable)) == Path(os.path.abspath(venv_python)):
+        return
+    probe = subprocess.run(
+        [str(venv_python), "-c", "import tomllib, numpy, onnxruntime, PIL"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if probe.returncode == 0:
+        os.execv(str(venv_python), [str(venv_python), *sys.argv])
+
+
 def load_json(path: Path, default):
     try:
         with path.open("r", encoding="utf-8") as stream:
@@ -318,6 +335,9 @@ def main() -> int:
     depth_model_ready = False if args.no_depth else depth_available(helper, data_dir)
     use_depth = cfg["avoid_subjects"] and cfg["subject_weight"] > 0 and depth_model_ready
     depth_tag = "d" if use_depth else "g"
+    if use_depth and not args.dry_run:
+        maybe_reexec_depth_python(data_dir)
+    inproc_depth = use_depth and depth_helper.system_ready()
     tools = {
         "magick": shutil.which("magick") or shutil.which("convert"),
         "ffmpeg": shutil.which("ffmpeg"),
@@ -381,11 +401,17 @@ def main() -> int:
                     used_depth_path = None
                     if use_depth:
                         try:
-                            subprocess.run([
-                                sys.executable, str(helper), "--data-dir", str(data_dir), "sample",
-                                "--wallpaper", str(path), "--width", str(cols), "--height", str(rows),
-                                "--fill-mode", fill_mode, "--output", str(depth_path),
-                            ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=600)
+                            if inproc_depth:
+                                raw_mask, _cache_hit = depth_helper.sample_grid(
+                                    data_dir, path, cols, rows, fill_mode, file_hash
+                                )
+                                depth_path.write_bytes(raw_mask)
+                            else:
+                                subprocess.run([
+                                    sys.executable, str(helper), "--data-dir", str(data_dir), "sample",
+                                    "--wallpaper", str(path), "--width", str(cols), "--height", str(rows),
+                                    "--fill-mode", fill_mode, "--output", str(depth_path),
+                                ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=600)
                             if depth_path.is_file() and depth_path.stat().st_size >= cols * rows:
                                 used_depth_path = depth_path
                         except Exception as error:

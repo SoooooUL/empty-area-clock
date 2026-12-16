@@ -42,6 +42,8 @@ PACKAGES = (
 )
 DEPTH_CACHE_KEEP = 16
 SUBJECT_DEPTH_THRESHOLD = 0.5
+MODEL_VERIFY_MARKER = "model-verified.json"
+_SESSION_CACHE: dict[tuple[str, int, int], object] = {}
 
 
 def sha256_file(path: Path) -> str:
@@ -69,8 +71,57 @@ def model_path(data_dir: Path) -> Path:
     return data_dir / "models" / "isnet-anime-1024" / "isnet-anime.onnx"
 
 
-def verify_model(path: Path) -> bool:
-    return path.is_file() and path.stat().st_size == MODEL_SIZE and sha256_file(path) == MODEL_SHA256
+def verify_model(path: Path, data_dir: Path | None = None) -> bool:
+    if not path.is_file():
+        return False
+    stat = path.stat()
+    if stat.st_size != MODEL_SIZE:
+        return False
+    marker = data_dir / "cache" / MODEL_VERIFY_MARKER if data_dir is not None else None
+    if marker is not None:
+        try:
+            saved = json.loads(marker.read_text(encoding="utf-8"))
+            if (
+                saved.get("modelSha256") == MODEL_SHA256
+                and saved.get("modelRevision") == MODEL_REVISION
+                and saved.get("size") == stat.st_size
+                and saved.get("mtimeNs") == stat.st_mtime_ns
+            ):
+                return True
+        except Exception:
+            pass
+    if sha256_file(path) != MODEL_SHA256:
+        return False
+    if marker is not None:
+        atomic_json(
+            marker,
+            {
+                "modelRevision": MODEL_REVISION,
+                "modelSha256": MODEL_SHA256,
+                "size": stat.st_size,
+                "mtimeNs": stat.st_mtime_ns,
+            },
+        )
+    return True
+
+
+def get_session(data_dir: Path):
+    import onnxruntime as ort
+
+    path = model_path(data_dir)
+    stat = path.stat()
+    key = (str(path), stat.st_size, stat.st_mtime_ns)
+    cached = _SESSION_CACHE.get(key)
+    if cached is not None:
+        return cached
+    options = ort.SessionOptions()
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    session = ort.InferenceSession(
+        str(path), sess_options=options, providers=["CPUExecutionProvider"]
+    )
+    _SESSION_CACHE.clear()
+    _SESSION_CACHE[key] = session
+    return session
 
 
 def system_ready() -> bool:
@@ -149,9 +200,9 @@ def setup(data_dir: Path) -> None:
             stdin=subprocess.DEVNULL,
             check=True,
         )
-    if not verify_model(model_path(data_dir)):
+    if not verify_model(model_path(data_dir), data_dir):
         download_model(model_path(data_dir))
-    if not runtime_ready(data_dir) or not verify_model(model_path(data_dir)):
+    if not runtime_ready(data_dir) or not verify_model(model_path(data_dir), data_dir):
         raise RuntimeError("setup validation failed")
     status_value = {
         "ready": True,
@@ -175,11 +226,13 @@ def setup(data_dir: Path) -> None:
 
 def status(data_dir: Path) -> None:
     model = model_path(data_dir)
+    runtime_ok = runtime_ready(data_dir)
+    model_ok = verify_model(model, data_dir)
     emit(
         {
-            "ready": runtime_ready(data_dir) and verify_model(model),
-            "runtimeReady": runtime_ready(data_dir),
-            "modelReady": verify_model(model),
+            "ready": runtime_ok and model_ok,
+            "runtimeReady": runtime_ok,
+            "modelReady": model_ok,
             "modelRevision": MODEL_REVISION,
             "modelSize": MODEL_SIZE,
         }
@@ -198,20 +251,18 @@ def prune(directory: Path, maximum: int) -> None:
         path.unlink(missing_ok=True)
 
 
-def load_mask(data_dir: Path, wallpaper: Path) -> tuple["object", bool]:
-    import numpy as np
-    import onnxruntime as ort
-    from PIL import Image
-
-    if not verify_model(model_path(data_dir)):
-        raise RuntimeError("model is missing or failed checksum validation; run setup again")
-    wallpaper_hash = sha256_file(wallpaper)
+def load_mask(
+    data_dir: Path, wallpaper: Path, wallpaper_hash: str | None = None
+) -> tuple["object", bool]:
+    wallpaper_hash = wallpaper_hash or sha256_file(wallpaper)
     cache_key = f"{wallpaper_hash}-{MODEL_SHA256[:16]}-s{DEPTH_PIPELINE_VERSION}-i{INPUT_SIZE}"
     mask_dir = data_dir / "cache" / "saliency"
     mask_dir.mkdir(parents=True, exist_ok=True)
     mask_file = mask_dir / f"{cache_key}.npy"
     if mask_file.is_file():
         try:
+            import numpy as np
+
             mask = np.load(mask_file, allow_pickle=False)
             if mask.ndim == 2 and mask.size > 0:
                 return np.asarray(mask, dtype=np.float32), True
@@ -219,6 +270,11 @@ def load_mask(data_dir: Path, wallpaper: Path) -> tuple["object", bool]:
             pass
         mask_file.unlink(missing_ok=True)
 
+    import numpy as np
+    from PIL import Image
+
+    if not verify_model(model_path(data_dir), data_dir):
+        raise RuntimeError("model is missing or failed checksum validation; run setup again")
     with Image.open(wallpaper) as source:
         source_rgb = source.convert("RGB")
         if source_rgb.size[0] <= 0 or source_rgb.size[1] <= 0:
@@ -233,11 +289,7 @@ def load_mask(data_dir: Path, wallpaper: Path) -> tuple["object", bool]:
         pixels = pixels / np.float32(peak) if peak > 0.0 else np.zeros_like(pixels)
         pixels = pixels - np.float32(0.5)
         tensor = np.ascontiguousarray(np.transpose(pixels, (2, 0, 1))[None, ...], dtype=np.float32)
-        options = ort.SessionOptions()
-        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        session = ort.InferenceSession(
-            str(model_path(data_dir)), sess_options=options, providers=["CPUExecutionProvider"]
-        )
+        session = get_session(data_dir)
         input_name = session.get_inputs()[0].name
         prediction = session.run(None, {input_name: tensor})[0]
         mask = np.asarray(prediction, dtype=np.float32).squeeze()
@@ -316,7 +368,14 @@ def resize_depth_sample(depth, width: int, height: int, fill_mode: str):
     return np.clip(np.asarray(image, dtype=np.float32), 0.0, 1.0)
 
 
-def sample(data_dir: Path, wallpaper: Path, width: int, height: int, fill_mode: str, output: Path) -> None:
+def sample_grid(
+    data_dir: Path,
+    wallpaper: Path,
+    width: int,
+    height: int,
+    fill_mode: str,
+    wallpaper_hash: str | None = None,
+) -> tuple[bytes, bool]:
     import numpy as np
 
     if not wallpaper.is_file():
@@ -325,13 +384,20 @@ def sample(data_dir: Path, wallpaper: Path, width: int, height: int, fill_mode: 
         raise RuntimeError("sample size must be positive")
     if fill_mode not in ("crop", "fit", "stretch"):
         fill_mode = "crop"
-    started = time.monotonic()
-    mask, cache_hit = load_mask(data_dir, wallpaper)
+    mask, cache_hit = load_mask(data_dir, wallpaper, wallpaper_hash)
     grid = resize_depth_sample(mask, width, height, fill_mode)
     raw = np.rint(np.clip(grid, 0.0, 1.0) * 255.0).astype(np.uint8)
+    return raw.tobytes(), cache_hit
+
+
+def sample(data_dir: Path, wallpaper: Path, width: int, height: int, fill_mode: str, output: Path) -> None:
+    if fill_mode not in ("crop", "fit", "stretch"):
+        fill_mode = "crop"
+    started = time.monotonic()
+    raw, cache_hit = sample_grid(data_dir, wallpaper, width, height, fill_mode)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("wb", dir=output.parent, delete=False) as stream:
-        stream.write(raw.tobytes())
+        stream.write(raw)
         temporary = Path(stream.name)
     os.replace(temporary, output)
     emit(
@@ -574,9 +640,12 @@ def main() -> int:
     args = parse_args()
     data_dir = args.data_dir.expanduser().resolve()
     venv_python = runtime_python(data_dir)
-    if args.command == "sample" and not system_ready() and venv_python.is_file():
-        if Path(sys.executable) != venv_python:
-            os.execv(venv_python, [str(venv_python), *sys.argv])
+    if args.command == "sample" and venv_python.is_file():
+        # Compare the executable paths as invoked: venv `bin/python` is a
+        # symlink to the base interpreter, so resolving both paths would
+        # wrongly report the system Python as the venv Python.
+        if Path(os.path.abspath(sys.executable)) != Path(os.path.abspath(venv_python)):
+            os.execv(str(venv_python), [str(venv_python), *sys.argv])
     try:
         if args.command == "setup":
             setup(data_dir)
