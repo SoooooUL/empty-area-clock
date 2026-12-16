@@ -6,9 +6,14 @@ local panelOpen = false
 local precomputeStatus = nil
 local precomputeSeq = 0
 
-local function tr(key, fallback)
+local function tr(key, fallback, subst)
   if type(noctalia.tr) == "function" then
-    local ok, value = pcall(noctalia.tr, key)
+    local ok, value
+    if subst ~= nil then
+      ok, value = pcall(noctalia.tr, key, subst)
+    else
+      ok, value = pcall(noctalia.tr, key)
+    end
     if ok and type(value) == "string" and value ~= key then
       return value
     end
