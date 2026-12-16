@@ -29,7 +29,7 @@
 - **状态栏入口（推荐）**：在状态栏添加本插件的 **「时钟」** 小组件（Add widget → Cookie Clock / Clock）。点击后弹出控制面板，里面有两个选项：
   - **调整时钟位置**：打开全屏位置编辑器。
   - **计算全部壁纸位置**：后台运行 `precompute.py`（增量计算，跳过已有缓存），完成后弹出通知；按钮运行期间显示“正在计算壁纸位置…”。
-- 位置编辑器工具栏里也保留了 **「计算全部壁纸位置」** 按钮；命令行可用 `noctalia msg plugin icesheep/empty-area-clock:service all precompute`。日志写入 `<pluginDataDir>/precompute.log`。
+- 命令行也可用 `noctalia msg plugin icesheep/empty-area-clock:service all precompute`。日志写入 `<pluginDataDir>/precompute.log`。
 - 原控制中心快捷项 `adjust` 仍保留用于兼容已有配置。
 - **命令行设置/清除**：
   ```bash
