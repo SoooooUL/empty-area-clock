@@ -5,11 +5,19 @@
 [[plugin]]
 id = "icesheep/empty-area-clock"
 name = "Cookie Clock（自动寻空区）"
-version = "1.8.1"
+version = "2.0.0"
 author = "icesheep"
 license = "GPL-3.0-or-later"
 icon = "clock"
 description = "Cookie clock placement using ISNet-Anime saliency segmentation, a zero-subject hard constraint, gradient energy and darkness preference."
 plugin_api = 52
+dependencies = [
+  "python3",
+  "numpy",
+  "onnxruntime",
+  "Pillow",
+  "ImageMagick or ffmpeg",
+  "ISNet-Anime ONNX model (manual install, see README)",
+]
 tags = ["desktop", "clock", "wallpaper", "time"]
 deprecated = false

@@ -40,10 +40,6 @@
       "label": "暗部偏好权重",
       "description": "偏好更暗的窗口，让时钟更不显眼。0 关闭，15 为默认值，60 强烈偏好暗部。"
     },
-    "auto_setup_depth": {
-      "label": "自动安装显著性模型",
-      "description": "首次使用时自动创建 Python 虚拟环境并下载约 176 MB 的 ISNet-Anime 模型。关闭后保持离线梯度 + 暗部偏好定位。"
-    },
     "sides": {
       "label": "曲奇边数",
       "description": "曲奇表盘的边数，范围 3 到 20。"
@@ -131,10 +127,5 @@
     "precompute_hint": "对当前壁纸目录中的所有壁纸增量计算位置。",
     "precompute_running_detail": "正在后台运行 precompute.py…",
     "precompute_failed_detail": "预计算失败："
-  },
-  "service": {
-    "depth_setup_started": "正在下载 ISNet-Anime 模型（约 176 MB）用于避开壁纸主体，下载期间时钟仍会按原方式定位。",
-    "depth_setup_ready": "ISNet-Anime 模型已就绪，时钟现在会避开显著性主体。",
-    "depth_setup_failed": "显著性模型安装失败：{message}"
   }
 }

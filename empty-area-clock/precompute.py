@@ -46,7 +46,6 @@ PLUGIN_DEFAULTS = {
     "avoid_subjects": True,
     "subject_weight": 200,
     "darkness_weight": 15,
-    "auto_setup_depth": True,
 }
 
 
@@ -109,7 +108,6 @@ def plugin_settings(settings: dict) -> dict:
         "avoid_subjects": as_bool(cfg["avoid_subjects"], True),
         "subject_weight": max(0, min(300, as_int(cfg["subject_weight"], 200))),
         "darkness_weight": max(0, min(60, as_int(cfg["darkness_weight"], 15))),
-        "auto_setup_depth": as_bool(cfg["auto_setup_depth"], True),
     }
 
 
@@ -233,23 +231,6 @@ def depth_available(helper: Path, data_dir: Path) -> bool:
         return False
 
 
-def maybe_reexec_depth_python(data_dir: Path) -> None:
-    venv_python = depth_helper.runtime_python(data_dir)
-    if not venv_python.is_file():
-        return
-    if Path(os.path.abspath(sys.executable)) == Path(os.path.abspath(venv_python)):
-        return
-    probe = subprocess.run(
-        [str(venv_python), "-c", "import tomllib, numpy, onnxruntime, PIL"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
-    if probe.returncode == 0:
-        os.execv(str(venv_python), [str(venv_python), *sys.argv])
-
-
 def load_json(path: Path, default):
     try:
         with path.open("r", encoding="utf-8") as stream:
@@ -334,9 +315,13 @@ def main() -> int:
 
     depth_model_ready = False if args.no_depth else depth_available(helper, data_dir)
     use_depth = cfg["avoid_subjects"] and cfg["subject_weight"] > 0 and depth_model_ready
+    if cfg["avoid_subjects"] and cfg["subject_weight"] > 0 and not args.no_depth and not depth_model_ready:
+        print(
+            "Subject avoidance is off: install numpy, onnxruntime and Pillow via your package manager and "
+            f"place isnet-anime.onnx at {depth_helper.model_path(data_dir)}; see README.",
+            file=sys.stderr,
+        )
     depth_tag = "d" if use_depth else "g"
-    if use_depth and not args.dry_run:
-        maybe_reexec_depth_python(data_dir)
     inproc_depth = use_depth and depth_helper.system_ready()
     tools = {
         "magick": shutil.which("magick") or shutil.which("convert"),

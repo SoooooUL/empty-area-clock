@@ -105,7 +105,7 @@ SOFTWARE.
   <https://huggingface.co/jellybox/isnet-anime>
 - Revision: `d0fd06423030a3afc0c91651b1f1c5983a112a81`
 - SHA-256: `f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99`
-- License: Apache-2.0 (not bundled with this repository; downloaded by `depth_helper.py` at setup time).
+- License: Apache-2.0 (not bundled with this repository and not downloaded by the plugin; users install the model manually as described in the README).
 - Copyright belongs to the ISNet / AnimeSeg authors and contributors.
 - This plugin uses it for salient character/wing/hair segmentation instead of monocular depth.
 

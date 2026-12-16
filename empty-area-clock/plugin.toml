@@ -4,16 +4,25 @@
 # from jellybox/isnet-anime (Apache-2.0); placement concepts from
 # alitura/desktop-lyrics, icesheep/desktop-lyrics-fixed and end-4 dots-hyprland.
 # AI assistance disclosure: see AI_DISCLOSURE.md.
+# Runtime Python packages are installed by the user's package manager; the
+# plugin does not create a venv, run pip, or download packages/model weights.
 
 id = "icesheep/empty-area-clock"
 name = "Cookie Clock（自动寻空区）"
-version = "1.8.1"
+version = "2.0.0"
 plugin_api = 52
 author = "icesheep"
 license = "GPL-3.0-or-later"
 icon = "clock"
 description = "Cookie clock placement using ISNet-Anime saliency segmentation, a zero-subject hard constraint, gradient energy and darkness preference."
-dependencies = []
+dependencies = [
+  "python3",
+  "numpy",
+  "onnxruntime",
+  "Pillow",
+  "ImageMagick or ffmpeg",
+  "ISNet-Anime ONNX model (manual install, see README)",
+]
 tags = ["desktop", "clock", "wallpaper", "time"]
 
 # ── Settings ────────────────────────────────────────────────────────────────
@@ -109,13 +118,6 @@ default = 15
 min = 0
 max = 60
 step = 5
-
-[[setting]]
-key = "auto_setup_depth"
-type = "bool"
-label_key = "settings.auto_setup_depth.label"
-description_key = "settings.auto_setup_depth.description"
-default = true
 
 # ── Cookie Clock style ──────────────────────────────────────────────────────
 

@@ -4,11 +4,14 @@
 Earlier versions used Depth Anything V2 Small; this plugin uses the
 Apache-2.0 ISNet-Anime salient-object segmentation model so anime characters,
 wings and hair are treated as foreground instead of background-like mid-depth.
-It bootstraps an isolated Python runtime, caches the 0..1 foreground mask per
-wallpaper, and emits a small uint8 mask sample aligned with the placement grid.
-The "hash" and "analyze" subcommands still run with stdlib only off the Luau
-callback thread. JSON fields keep the original "depth"/"usedDepth" names so the
-service/precompute contract stays unchanged; their values are saliency masks.
+It uses the system Python packages (numpy, onnxruntime, Pillow) supplied by the
+distribution package manager and a locally installed ONNX model; it never
+creates a virtual environment, runs pip, or downloads files. It caches the 0..1
+foreground mask per wallpaper and emits a small uint8 mask sample aligned with
+the placement grid. The "hash" and "analyze" subcommands still run with stdlib
+only off the Luau callback thread. JSON fields keep the original "depth"/
+"usedDepth" names so the service/precompute contract stays unchanged; their
+values are saliency masks.
 """
 
 from __future__ import annotations
@@ -19,27 +22,16 @@ import json
 import math
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 
 MODEL_REVISION = "d0fd06423030a3afc0c91651b1f1c5983a112a81"
-MODEL_URL = (
-    "https://huggingface.co/jellybox/isnet-anime/resolve/"
-    f"{MODEL_REVISION}/isnet-anime_1024.onnx?download=true"
-)
 MODEL_SHA256 = "f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99"
 MODEL_SIZE = 176_069_933
 INPUT_SIZE = 1024
 DEPTH_PIPELINE_VERSION = 4
-PYTHON_MIN = (3, 10)
-PACKAGES = (
-    "numpy>=2.0",
-    "onnxruntime>=1.24",
-    "Pillow>=10",
-)
+REQUIRED_MODULES = ("numpy", "onnxruntime", "PIL")
 DEPTH_CACHE_KEEP = 16
 SUBJECT_DEPTH_THRESHOLD = 0.5
 MODEL_VERIFY_MARKER = "model-verified.json"
@@ -61,10 +53,6 @@ def atomic_json(path: Path, value: dict[str, object]) -> None:
         stream.write("\n")
         temporary = Path(stream.name)
     os.replace(temporary, path)
-
-
-def runtime_python(data_dir: Path) -> Path:
-    return data_dir / "runtime" / ".venv" / "bin" / "python"
 
 
 def model_path(data_dir: Path) -> Path:
@@ -124,117 +112,40 @@ def get_session(data_dir: Path):
     return session
 
 
+def missing_modules() -> list[str]:
+    missing = []
+    for name in REQUIRED_MODULES:
+        try:
+            __import__(name)
+        except Exception:
+            missing.append(name)
+    return missing
+
+
 def system_ready() -> bool:
-    try:
-        import numpy, onnxruntime, PIL
-    except Exception:
-        return False
-    return True
-
-
-def runtime_ready(data_dir: Path) -> bool:
-    if system_ready():
-        return True
-    python = runtime_python(data_dir)
-    if not python.is_file():
-        return False
-    result = subprocess.run(
-        [str(python), "-c", "import numpy, onnxruntime, PIL"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
-    return result.returncode == 0
+    return not missing_modules()
 
 
 def emit(value: dict[str, object]) -> None:
     print(json.dumps(value, separators=(",", ":"), sort_keys=True), flush=True)
 
 
-def download_model(destination: Path) -> None:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_suffix(".onnx.part")
-    temporary.unlink(missing_ok=True)
-    request = urllib.request.Request(MODEL_URL, headers={"User-Agent": "Noctalia-Empty-Area-Clock/1.0"})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response, temporary.open("wb") as stream:
-            while chunk := response.read(1024 * 1024):
-                stream.write(chunk)
-        if temporary.stat().st_size != MODEL_SIZE:
-            raise RuntimeError(f"model size mismatch: expected {MODEL_SIZE} bytes, received {temporary.stat().st_size}")
-        checksum = sha256_file(temporary)
-        if checksum != MODEL_SHA256:
-            raise RuntimeError(f"model checksum mismatch: expected {MODEL_SHA256}, received {checksum}")
-        os.replace(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def setup(data_dir: Path) -> None:
-    operation_path = data_dir / "setup-operation.json"
-    atomic_json(operation_path, {"state": "running", "startedAt": int(time.time()), "modelSize": MODEL_SIZE})
-    if sys.version_info < PYTHON_MIN:
-        raise RuntimeError(f"Python {PYTHON_MIN[0]}.{PYTHON_MIN[1]} or newer is required")
-    runtime_dir = data_dir / "runtime"
-    venv = runtime_dir / ".venv"
-    runtime_dir.mkdir(parents=True, exist_ok=True)
-    if not runtime_ready(data_dir):
-        subprocess.run(
-            [sys.executable, "-m", "venv", "--clear", str(venv)],
-            stdin=subprocess.DEVNULL,
-            check=True,
-        )
-        subprocess.run(
-            [
-                str(runtime_python(data_dir)),
-                "-m",
-                "pip",
-                "install",
-                "--disable-pip-version-check",
-                "--no-input",
-                "--no-user",
-                "--only-binary=:all:",
-                *PACKAGES,
-            ],
-            stdin=subprocess.DEVNULL,
-            check=True,
-        )
-    if not verify_model(model_path(data_dir), data_dir):
-        download_model(model_path(data_dir))
-    if not runtime_ready(data_dir) or not verify_model(model_path(data_dir), data_dir):
-        raise RuntimeError("setup validation failed")
-    status_value = {
-        "ready": True,
-        "modelRevision": MODEL_REVISION,
-        "modelSha256": MODEL_SHA256,
-        "modelSize": MODEL_SIZE,
-        "packages": list(PACKAGES),
-    }
-    atomic_json(data_dir / "setup.json", status_value)
-    atomic_json(
-        operation_path,
-        {
-            "state": "ready",
-            "finishedAt": int(time.time()),
-            "modelRevision": MODEL_REVISION,
-            "modelSize": MODEL_SIZE,
-        },
-    )
-    emit(status_value)
-
-
 def status(data_dir: Path) -> None:
     model = model_path(data_dir)
-    runtime_ok = runtime_ready(data_dir)
+    missing = missing_modules()
+    runtime_ok = not missing
     model_ok = verify_model(model, data_dir)
     emit(
         {
             "ready": runtime_ok and model_ok,
             "runtimeReady": runtime_ok,
             "modelReady": model_ok,
+            "missingModules": missing,
+            "modelPath": str(model),
             "modelRevision": MODEL_REVISION,
+            "modelSha256": MODEL_SHA256,
             "modelSize": MODEL_SIZE,
+            "python": sys.executable,
         }
     )
 
@@ -274,7 +185,10 @@ def load_mask(
     from PIL import Image
 
     if not verify_model(model_path(data_dir), data_dir):
-        raise RuntimeError("model is missing or failed checksum validation; run setup again")
+        raise RuntimeError(
+            f"model is missing or failed checksum validation at {model_path(data_dir)}; "
+            "install it manually (see README)"
+        )
     with Image.open(wallpaper) as source:
         source_rgb = source.convert("RGB")
         if source_rgb.size[0] <= 0 or source_rgb.size[1] <= 0:
@@ -609,7 +523,6 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", required=True, type=Path)
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("setup")
     subparsers.add_parser("status")
     sample_parser = subparsers.add_parser("sample")
     sample_parser.add_argument("--wallpaper", required=True, type=Path)
@@ -639,17 +552,8 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     data_dir = args.data_dir.expanduser().resolve()
-    venv_python = runtime_python(data_dir)
-    if args.command == "sample" and venv_python.is_file():
-        # Compare the executable paths as invoked: venv `bin/python` is a
-        # symlink to the base interpreter, so resolving both paths would
-        # wrongly report the system Python as the venv Python.
-        if Path(os.path.abspath(sys.executable)) != Path(os.path.abspath(venv_python)):
-            os.execv(str(venv_python), [str(venv_python), *sys.argv])
     try:
-        if args.command == "setup":
-            setup(data_dir)
-        elif args.command == "status":
+        if args.command == "status":
             status(data_dir)
         elif args.command == "sample":
             sample(
@@ -685,11 +589,6 @@ def main() -> int:
             emit({"ok": True, "hash": sha256_file(wallpaper), "size": wallpaper.stat().st_size})
         return 0
     except Exception as error:  # Keep the Luau-facing failure one line and actionable.
-        if args.command == "setup":
-            atomic_json(
-                data_dir / "setup-operation.json",
-                {"state": "error", "finishedAt": int(time.time()), "message": str(error)},
-            )
         print(str(error), file=sys.stderr, flush=True)
         return 1
 

@@ -40,10 +40,6 @@
       "label": "Darkness preference",
       "description": "Prefer darker windows so the clock stays unobtrusive. 0 disables; 15 is the default; 60 strongly prefers dark areas."
     },
-    "auto_setup_depth": {
-      "label": "Install saliency model automatically",
-      "description": "On first use, create a Python venv and download the ~176 MB ISNet-Anime model once. Disable to stay offline and use gradient + darkness placement."
-    },
     "sides": {
       "label": "Cookie curves",
       "description": "Shape of the cookie face, from 3 to 20 sides."
@@ -131,10 +127,5 @@
     "precompute_hint": "Computes positions incrementally for every wallpaper in the configured folder.",
     "precompute_running_detail": "Running precompute.py in the background…",
     "precompute_failed_detail": "Precompute failed:"
-  },
-  "service": {
-    "depth_setup_started": "Downloading the ~176 MB ISNet-Anime model to avoid wallpaper subjects. The clock keeps working meanwhile.",
-    "depth_setup_ready": "ISNet-Anime model ready; the clock now avoids saliency subjects.",
-    "depth_setup_failed": "Saliency model setup failed: {message}"
   }
 }

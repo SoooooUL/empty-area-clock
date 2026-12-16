@@ -7,20 +7,21 @@
 -- energy map; a 2D integral image makes every window sum O(1), and a clock-
 -- sized window slides over the whole frame.
 --
--- When Depth Anything V2 Small is installed (depth_helper.py), a normalized
--- monocular depth map is sampled on the same grid and added to the score as a
--- foreground penalty, so smooth skin / clothing on the subject ranks worse
--- than genuinely empty background areas. The model is downloaded once on
--- demand; while it is unavailable the placement falls back to gradients only.
+-- When the system has the Python dependencies and the locally installed
+-- ISNet-Anime model (depth_helper.py), a saliency mask is sampled on the same
+-- grid and added to the score as a foreground penalty, so characters, wings
+-- and hair rank worse than genuinely empty background areas. The plugin never
+-- creates a venv, runs pip, or downloads packages/model weights; system
+-- packages and the model file are user-managed dependencies. While they are
+-- unavailable the placement falls back to gradients + darkness only.
 --
 -- Sampling runs one short-lived magick/convert/ffmpeg process plus, when
--- enabled, one short-lived depth sample per wallpaper change. Nothing runs
+-- enabled, one short-lived saliency sample per wallpaper change. Nothing runs
 -- while the clock ticks.
 
 local SAMPLE_MIN_SIDE = 12
 local SAMPLE_MAX_SIDE = 192
 local VIDEO_EXTENSIONS = { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".m4v" }
-local SETUP_POLL_DELAY_MS = 800
 local SUBJECT_DEPTH_THRESHOLD = 0.5
 local PLACEMENT_ALGO_VERSION = 6
 local CACHE_VERSION = 2
@@ -47,17 +48,9 @@ local tools = nil
 local depthReady = false
 local depthChecked = false
 local depthStatusInFlight = false
-local depthSetupBusy = false
-local depthSetupAttempted = false
-local depthSetupStartedAt = 0
-local depthSetupNotifyPending = false
-local depthErrorNotified = false
 local depthUnavailableWarned = false
-local depthOfflineWarned = false
 local depthHelperPath = nil
-local depthOperationPath = nil
 local lastAvoidSubjects = nil
-local lastAutoSetupDepth = nil
 local hashCache = {}        -- path -> { stamp = fileSig, hash = sha256 }
 local hashJobs = {}         -- connector -> { stamp = fileSig, path = path }
 local manualCache = { stamp = "", positions = {} }
@@ -103,7 +96,6 @@ local function readConfig()
     avoidSubjects = noctalia.getConfig("avoid_subjects") ~= false,
     subjectWeight = math.max(0, math.min(300, tonumber(noctalia.getConfig("subject_weight")) or 200)),
     darknessWeight = math.max(0, math.min(60, tonumber(noctalia.getConfig("darkness_weight")) or 15)),
-    autoSetupDepth = noctalia.getConfig("auto_setup_depth") ~= false,
   }
 end
 
@@ -141,14 +133,6 @@ local function readTransitionDurationMs()
     return DEFAULT_TRANSITION_MS
   end
   return math.max(100, math.min(30000, ms))
-end
-
-local function isOffline()
-  if type(noctalia.getSetting) ~= "function" then
-    return false
-  end
-  local ok, value = pcall(noctalia.getSetting, "shell.offline_mode")
-  return ok and value == true
 end
 
 local function listOutputs()
@@ -722,15 +706,7 @@ local function depthPaths()
     end
     depthHelperPath = pluginDir and (pluginDir .. "/depth_helper.py") or ""
   end
-  if depthOperationPath == nil then
-    local base = noctalia.pluginDataDir()
-    if base then
-      depthOperationPath = base .. "/setup-operation.json"
-    else
-      depthOperationPath = ""
-    end
-  end
-  return depthHelperPath, depthOperationPath
+  return depthHelperPath
 end
 
 local function parseHashOutput(result, fromSha256sum)
@@ -812,25 +788,6 @@ local function notify(title, body, isError)
   end
 end
 
-local function readOperation()
-  local _, operationPath = depthPaths()
-  if operationPath == "" or type(noctalia.readFile) ~= "function" then
-    return nil
-  end
-  local raw = noctalia.readFile(operationPath)
-  if type(raw) ~= "string" or raw == "" then
-    return nil
-  end
-  if type(noctalia.json) ~= "table" or type(noctalia.json.decode) ~= "function" then
-    return nil
-  end
-  local ok, decoded = pcall(noctalia.json.decode, raw)
-  if ok and type(decoded) == "table" then
-    return decoded
-  end
-  return nil
-end
-
 local function setDepthReady(ready)
   if ready == depthReady then
     return
@@ -851,11 +808,10 @@ local function startDepthStatus()
   end
   if not hasCommand("python3") then
     depthChecked = true
-    depthSetupAttempted = true
     setDepthReady(false)
     if not depthUnavailableWarned then
       depthUnavailableWarned = true
-      noctalia.log("empty-area-clock: python3 not found; subject avoidance disabled")
+      noctalia.log("empty-area-clock: python3 not found; install Python 3 and dependencies with your package manager; subject avoidance disabled")
     end
     return
   end
@@ -874,12 +830,11 @@ local function startDepthStatus()
     end
     depthChecked = true
     setDepthReady(ready)
-    if ready and depthSetupNotifyPending then
-      depthSetupNotifyPending = false
-      noctalia.log("empty-area-clock: depth model ready; subject avoidance active")
-      notify(
-        "Cookie Clock",
-        tr("service.depth_setup_ready", "ISNet-Anime model ready; the clock now avoids saliency subjects.")
+    if not ready and not depthUnavailableWarned then
+      depthUnavailableWarned = true
+      noctalia.log(
+        "empty-area-clock: subject avoidance unavailable; install python3, numpy, onnxruntime and Pillow with your package manager and place isnet-anime.onnx at "
+          .. base .. "/models/isnet-anime-1024/isnet-anime.onnx (see README)"
       )
     end
   end, 15000)
@@ -890,124 +845,15 @@ local function startDepthStatus()
   end
 end
 
-local function startDepthSetup()
-  if depthSetupBusy then
-    return
-  end
-  local helper = depthPaths()
-  local base = noctalia.pluginDataDir()
-  if helper == "" or not base or not hasCommand("python3") then
-    depthChecked = true
-    depthSetupAttempted = true
-    setDepthReady(false)
-    return
-  end
-  depthSetupBusy = true
-  depthSetupAttempted = true
-  depthSetupStartedAt = noctalia.nowMs()
-  depthSetupNotifyPending = true
-  notify(
-    "Cookie Clock",
-    tr(
-      "service.depth_setup_started",
-      "Downloading the ~176 MB ISNet-Anime model to avoid wallpaper subjects. The clock keeps working meanwhile."
-    )
-  )
-  -- Detached process: progress is written to setup-operation.json and polled.
-  local launched = noctalia.runAsync({ "python3", helper, "--data-dir", base, "setup" })
-  if launched == false then
-    depthSetupBusy = false
-    depthSetupNotifyPending = false
-    depthChecked = true
-    setDepthReady(false)
-    if not depthErrorNotified then
-      depthErrorNotified = true
-      noctalia.log("empty-area-clock: failed to launch depth model setup")
-    end
-  end
-end
-
-local function pollDepthSetup()
-  if not depthSetupBusy then
-    return
-  end
-  local now = noctalia.nowMs()
-  if now - depthSetupStartedAt < SETUP_POLL_DELAY_MS then
-    return
-  end
-  local operation = readOperation()
-  if operation == nil then
-    if now - depthSetupStartedAt < 10000 then
-      return
-    end
-    operation = { state = "error", message = "setup did not start" }
-  elseif operation.state == "starting" or operation.state == "running" then
-    return
-  end
-  depthSetupBusy = false
-  if operation.state == "ready" then
-    depthChecked = false
-    if not depthStatusInFlight then
-      startDepthStatus()
-    end
-  else
-    depthSetupNotifyPending = false
-    depthChecked = true
-    setDepthReady(false)
-    local message = type(operation.message) == "string" and operation.message or "unknown error"
-    if not depthErrorNotified then
-      depthErrorNotified = true
-      noctalia.log("empty-area-clock: depth model setup failed: " .. message)
-      notify(
-        "Cookie Clock",
-        tr("service.depth_setup_failed", "Saliency model setup failed: {message}", { message = message }),
-        true
-      )
-    end
-  end
-end
-
-local depthInitChecked = false
-
-local function initDepthState()
-  if depthInitChecked then
-    return
-  end
-  depthInitChecked = true
-  local operation = readOperation()
-  if type(operation) == "table" and (operation.state == "starting" or operation.state == "running") then
-    local startedAt = tonumber(operation.startedAt) or 0
-    local nowSeconds = noctalia.nowMs() / 1000
-    if startedAt == 0 or nowSeconds - startedAt < 900 then
-      -- Resume polling a setup that was started before a plugin reload.
-      depthSetupBusy = true
-      depthSetupAttempted = true
-      depthSetupStartedAt = 0
-      depthSetupNotifyPending = false
-    end
-  end
-end
-
 local function ensureDepth(config)
   if not config.enabled or not config.avoidSubjects or config.subjectWeight <= 0 then
     return
   end
-  if depthReady or depthStatusInFlight or depthSetupBusy then
+  if depthReady or depthStatusInFlight then
     return
   end
   if not depthChecked then
     startDepthStatus()
-    return
-  end
-  if config.autoSetupDepth and not depthSetupAttempted then
-    if isOffline() then
-      if not depthOfflineWarned then
-        depthOfflineWarned = true
-        noctalia.log("empty-area-clock: shell offline; skipping depth model setup")
-      end
-      return
-    end
-    startDepthSetup()
   end
 end
 
@@ -1762,49 +1608,29 @@ function update()
   if lastAvoidSubjects == nil then
     lastAvoidSubjects = config.avoidSubjects
   end
-  if lastAutoSetupDepth == nil then
-    lastAutoSetupDepth = config.autoSetupDepth
-  end
   syncLayerVisibility()
   pollPrecompute()
-  initDepthState()
-  pollDepthSetup()
   ensureDepth(config)
   scanOutputs(config)
 end
 
 function onOutputsChanged()
   local config = readConfig()
-  pollDepthSetup()
   ensureDepth(config)
   scanOutputs(config)
 end
 
 function onConfigChanged()
   local config = readConfig()
-  local retryDepth = false
   if config.avoidSubjects ~= lastAvoidSubjects then
     lastAvoidSubjects = config.avoidSubjects
     if config.avoidSubjects and not depthReady then
-      retryDepth = true
+      depthChecked = false
+      depthUnavailableWarned = false
     end
-  end
-  if config.autoSetupDepth ~= lastAutoSetupDepth then
-    lastAutoSetupDepth = config.autoSetupDepth
-    if config.autoSetupDepth and config.avoidSubjects and not depthReady then
-      retryDepth = true
-    end
-  end
-  if retryDepth then
-    depthChecked = false
-    depthSetupAttempted = false
-    depthErrorNotified = false
-    depthSetupNotifyPending = false
   end
   syncLayerVisibility()
   pollPrecompute()
-  initDepthState()
-  pollDepthSetup()
   ensureDepth(config)
   scanOutputs(config)
 end

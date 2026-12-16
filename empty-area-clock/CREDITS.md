@@ -20,17 +20,17 @@
 - 作者：Noctalia 项目（`author = "noctalia"`）
 - 许可证：MIT
 - 本项目改编的部分：
-  - `depth_helper.py` 改编自官方插件的 `depth_helper.py`：Python 虚拟环境初始化、`pip` 依赖安装、Hugging Face 模型下载与 SHA-256 校验、`518` 模型输入长边与 `14` patch 预处理、ONNX Runtime 推理、深度图缓存与 `setup-operation.json` 状态文件格式。
+  - `depth_helper.py` 改编自官方插件的 `depth_helper.py`，沿用其 ONNX Runtime 推理、模型校验与缓存结构；当前版本已移除原有的 venv 初始化、`pip` 依赖安装和 Hugging Face 自动下载逻辑，改为使用系统包管理器提供的 Python 依赖，并要求用户手动放置模型文件。
   - 本项目新增了 `sample` 子命令：按屏幕宽高比/壁纸 `fill_mode` 把深度图对齐到与 RGB 采样一致的小网格，并输出原始 8 位深度帧供定位算法使用。
 - 模型：
-  - 早期 `icesheep/empty-area-clock` 使用 Depth Anything V2 Small；当前实现已将 `load_depth` 替换为 `load_mask`，改用下面的 ISNet-Anime 模型。运行时/下载/校验框架仍来自官方 `wallpaper_depth`（MIT）。
+  - 早期 `icesheep/empty-area-clock` 使用 Depth Anything V2 Small；当前实现已将 `load_depth` 替换为 `load_mask`，改用下面的 ISNet-Anime 模型。校验/推理/缓存框架仍改编自官方 `wallpaper_depth`（MIT），但不再自动下载依赖或模型。
 
 ## 2b. ISNet-Anime：动漫显著主体分割模型（当前使用）
 
 - 模型仓库：[jellybox/isnet-anime](https://huggingface.co/jellybox/isnet-anime)（ONNX 导出，原模型来源 [skytnt/anime-seg](https://huggingface.co/skytnt/anime-seg)）
 - Revision：`d0fd06423030a3afc0c91651b1f1c5983a112a81`
 - 文件：`isnet-anime_1024.onnx`，SHA-256 `f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99`，约 176 MB
-- 许可证：Apache-2.0（模型不随仓库分发，由 `depth_helper.py` 首次使用时下载到插件数据目录）
+- 许可证：Apache-2.0（模型不随仓库分发，也不再由 `depth_helper.py` 下载；需要用户自行放到插件数据目录）
 - 用途：输出 0..1 人物/前景掩码，替代深度图表征“主体”；用于零主体硬约束、主体惩罚和暗部偏好评分。
 
 ## 3. Desktop Lyrics：壁纸空白区定位思路（思路参考）
