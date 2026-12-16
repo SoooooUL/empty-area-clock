@@ -8,6 +8,10 @@
       "label": "Clock size",
       "description": "Diameter of the cookie clock in logical pixels. The placement window follows this size automatically."
     },
+    "clock_opacity": {
+      "label": "Clock opacity (%)",
+      "description": "Opacity of the clock face, hands, and date bubbles from 0 to 100. The wallpaper placement calculation is unaffected."
+    },
     "placement_margin": {
       "label": "Screen edge margin",
       "description": "Minimum distance between the placement window and the screen edge, in pixels."

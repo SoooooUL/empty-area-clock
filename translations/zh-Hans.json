@@ -8,6 +8,10 @@
       "label": "时钟尺寸",
       "description": "曲奇时钟的直径（逻辑像素）。定位窗口会自动跟随该尺寸。"
     },
+    "clock_opacity": {
+      "label": "时钟透明度（%）",
+      "description": "表盘、指针和日期气泡的不透明度（0–100）。不影响壁纸定位计算。"
+    },
     "placement_margin": {
       "label": "屏幕边缘留白",
       "description": "定位窗口与屏幕边缘之间的最小距离（像素）。"

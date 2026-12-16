@@ -92,6 +92,7 @@ local function readClockConfig()
   local sides = math.floor(tonumber(noctalia.getConfig("sides")) or 9)
   return {
     clockSize = math.max(80, math.min(800, tonumber(noctalia.getConfig("clock_size")) or 230)),
+    opacity = math.max(0, math.min(1, (tonumber(noctalia.getConfig("clock_opacity")) or 100) / 100)),
     sides = math.max(3, math.min(20, sides)),
     showSeconds = noctalia.getConfig("showSeconds") ~= false,
     dialStyle = noctalia.getConfig("dialStyle") or "dots",
@@ -337,6 +338,7 @@ end
 
 local function buildClockNode(config, dx, dy, now)
   local size = config.clockSize
+  local opacity = config.opacity or 1
   local sides = config.sides
   local showSeconds = config.showSeconds
   local dialStyle = config.dialStyle
@@ -486,6 +488,7 @@ local function buildClockNode(config, dx, dy, now)
     align = "center",
     justify = "center",
     gap = -size,
+    opacity = opacity,
     translateX = dx,
     translateY = dy,
   }, layers)
