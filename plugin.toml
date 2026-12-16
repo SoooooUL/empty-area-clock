@@ -1,19 +1,19 @@
-# Auto-placing Cookie Clock（自用）— 在壁纸上用滑动窗口搜索梯度能量最低的矩形，
-# 让 Cookie Clock 样式的时钟自动停到最空的位置。
-# 时钟外观/渲染来自 imkruma/cookie-clock（GPL-3.0-or-later，原版 elrondforwin /
-# end-4's Illogical Impulse）；depth_helper.py 改编自 noctalia/wallpaper_depth（MIT）；
-# 定位流程思路参考 alitura/desktop-lyrics（MIT）、icesheep/desktop-lyrics-fixed
-# 与 end-4 dots-hyprland 的 least-busy 概念。
-# AI 编写声明见 AI_DISCLOSURE.md；完整借鉴清单见 CREDITS.md / THIRD_PARTY_NOTICES.md。
+# Fork experiment: Cookie Clock（自动寻空区·实验）— replaces Depth Anything V2
+# Small with ISNet-Anime salient-object segmentation and adds a zero-subject
+# hard constraint + darkness preference. Based on icesheep/empty-area-clock.
+# Clock appearance from imkruma/cookie-clock (GPL-3.0-or-later); saliency model
+# from jellybox/isnet-anime (Apache-2.0); placement concepts from
+# alitura/desktop-lyrics, icesheep/desktop-lyrics-fixed and end-4 dots-hyprland.
+# AI assistance disclosure: see AI_DISCLOSURE.md.
 
-id = "icesheep/empty-area-clock"
-name = "Cookie Clock（自动寻空区）"
-version = "1.3.0"
+id = "icesheep/empty-area-clock-fork"
+name = "Cookie Clock（自动寻空区·实验 Fork）"
+version = "1.4.0"
 plugin_api = 52
 author = "icesheep"
 license = "GPL-3.0-or-later"
 icon = "clock"
-description = "A cookie-shaped desktop clock that finds the calmest area of the wallpaper with a sliding-window gradient-energy search and moves there automatically."
+description = "Experimental fork: cookie clock placement using ISNet-Anime saliency segmentation, a zero-subject hard constraint, gradient energy and darkness preference."
 dependencies = []
 tags = ["desktop", "clock", "wallpaper", "time"]
 
@@ -90,6 +90,16 @@ default = 150
 min = 0
 max = 300
 step = 10
+
+[[setting]]
+key = "darkness_weight"
+type = "int"
+label_key = "settings.darkness_weight.label"
+description_key = "settings.darkness_weight.description"
+default = 15
+min = 0
+max = 60
+step = 5
 
 [[setting]]
 key = "auto_setup_depth"

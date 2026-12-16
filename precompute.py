@@ -30,8 +30,8 @@ except ImportError:  # pragma: no cover
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import depth_helper  # noqa: E402
 
-PLUGIN_ID = "icesheep/empty-area-clock"
-ALGO_VERSION = 1
+PLUGIN_ID = "icesheep/empty-area-clock-fork"
+ALGO_VERSION = 2
 CACHE_VERSION = 2
 DEFAULT_WIDTH, DEFAULT_HEIGHT = 1920, 1080
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".avif", ".jxl"}
@@ -45,6 +45,7 @@ PLUGIN_DEFAULTS = {
     "sample_columns": 96,
     "avoid_subjects": True,
     "subject_weight": 150,
+    "darkness_weight": 15,
     "auto_setup_depth": True,
 }
 
@@ -107,6 +108,7 @@ def plugin_settings(settings: dict) -> dict:
         "sample_columns": max(16, min(192, as_int(cfg["sample_columns"], 96))),
         "avoid_subjects": as_bool(cfg["avoid_subjects"], True),
         "subject_weight": max(0, min(300, as_int(cfg["subject_weight"], 150))),
+        "darkness_weight": max(0, min(60, as_int(cfg["darkness_weight"], 15))),
         "auto_setup_depth": as_bool(cfg["auto_setup_depth"], True),
     }
 
@@ -193,6 +195,7 @@ def variant_key(cfg: dict, out_w: int, out_h: int, ui_scale: float, fill_mode: s
         f"{ui_scale:.4f}",
         fill_mode,
         str(cfg["subject_weight"]),
+        str(cfg["darkness_weight"]),
         depth_tag,
     ])
 
@@ -390,7 +393,7 @@ def main() -> int:
                     anchor = depth_helper.analyze_placement(
                         rgb_path, used_depth_path, cols, rows, out_w, out_h, ui_scale,
                         cfg["clock_size"], cfg["margin"], float(cfg["frac_w"]), float(cfg["frac_h"]),
-                        cfg["subject_weight"] / 100.0,
+                        cfg["subject_weight"] / 100.0, cfg["darkness_weight"] / 100.0,
                     )
                     now_ms = int(time.time() * 1000)
                     doc["version"] = CACHE_VERSION

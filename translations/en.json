@@ -26,15 +26,19 @@
     },
     "avoid_subjects": {
       "label": "Avoid wallpaper subjects",
-      "description": "Use a Depth Anything V2 Small depth map to keep the clock off foreground people and objects. Falls back to gradient-only until the model is ready."
+      "description": "Use the ISNet-Anime saliency model to mark anime characters, wings and hair as foreground and keep the clock off them. Windows with zero foreground cells are tried first. Falls back to gradient + darkness until the model is ready."
     },
     "subject_weight": {
       "label": "Subject avoidance strength",
-      "description": "How strongly foreground depth pushes the clock away. 0 disables the depth term; 150 is the default; 300 is very strict."
+      "description": "How strongly the saliency mask pushes the clock away. 0 disables the subject term; 150 is the default; 300 is very strict."
+    },
+    "darkness_weight": {
+      "label": "Darkness preference",
+      "description": "Prefer darker windows so the clock stays unobtrusive. 0 disables; 15 is the default; 60 strongly prefers dark areas."
     },
     "auto_setup_depth": {
-      "label": "Install depth model automatically",
-      "description": "On first use, create a Python venv and download the ~99 MB Depth Anything V2 Small model once. Disable to stay offline and use gradient-only placement."
+      "label": "Install saliency model automatically",
+      "description": "On first use, create a Python venv and download the ~176 MB ISNet-Anime model once. Disable to stay offline and use gradient + darkness placement."
     },
     "sides": {
       "label": "Cookie curves",
@@ -82,8 +86,8 @@
     }
   },
   "service": {
-    "depth_setup_started": "Downloading the Depth Anything V2 Small model (~99 MB) to avoid wallpaper subjects. The clock keeps working meanwhile.",
-    "depth_setup_ready": "Depth model ready; the clock now avoids foreground subjects.",
-    "depth_setup_failed": "Depth model setup failed: {message}"
+    "depth_setup_started": "Downloading the ~176 MB ISNet-Anime model to avoid wallpaper subjects. The clock keeps working meanwhile.",
+    "depth_setup_ready": "ISNet-Anime model ready; the clock now avoids saliency subjects.",
+    "depth_setup_failed": "Saliency model setup failed: {message}"
   }
 }

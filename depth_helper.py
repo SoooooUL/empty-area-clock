@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Depth Anything V2 Small helper for empty-area-clock.
+"""ISNet-Anime saliency helper for the empty-area-clock fork.
 
-Adapted from Noctalia's official wallpaper_depth plugin (MIT). It bootstraps an
-isolated Python runtime and the Depth Anything V2 Small ONNX model, caches the
-normalized relative depth map per wallpaper, and emits a small uint8 depth
-sample aligned with the clock placement grid. The pure-stdlib "hash" and
-"analyze" subcommands compute the wallpaper content hash and final placement
-anchor off the Luau callback thread.
-
-Depth values are min-max normalized to 0..1 where higher means closer to the
-camera (foreground); 0 is the farthest background.
+The base plugin used Depth Anything V2 Small; this fork swaps in the
+Apache-2.0 ISNet-Anime salient-object segmentation model so anime characters,
+wings and hair are treated as foreground instead of background-like mid-depth.
+It bootstraps an isolated Python runtime, caches the 0..1 foreground mask per
+wallpaper, and emits a small uint8 mask sample aligned with the placement grid.
+The "hash" and "analyze" subcommands still run with stdlib only off the Luau
+callback thread. JSON fields keep the original "depth"/"usedDepth" names so the
+service/precompute contract stays unchanged; their values are saliency masks.
 """
 
 from __future__ import annotations
@@ -26,15 +25,14 @@ import tempfile
 import time
 import urllib.request
 
-MODEL_REVISION = "4472b7362082ad9968fee890ca0f1e5aca36b93d"
+MODEL_REVISION = "d0fd06423030a3afc0c91651b1f1c5983a112a81"
 MODEL_URL = (
-    "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/"
-    f"{MODEL_REVISION}/onnx/model.onnx?download=true"
+    "https://huggingface.co/jellybox/isnet-anime/resolve/"
+    f"{MODEL_REVISION}/isnet-anime_1024.onnx?download=true"
 )
-MODEL_SHA256 = "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c"
-MODEL_SIZE = 99_060_839
-INPUT_SIZE = 518
-MODEL_PATCH_SIZE = 14
+MODEL_SHA256 = "f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99"
+MODEL_SIZE = 176_069_933
+INPUT_SIZE = 1024
 DEPTH_PIPELINE_VERSION = 2
 PYTHON_MIN = (3, 10)
 PACKAGES = (
@@ -43,7 +41,7 @@ PACKAGES = (
     "Pillow>=10",
 )
 DEPTH_CACHE_KEEP = 16
-SUBJECT_DEPTH_THRESHOLD = 0.3
+SUBJECT_DEPTH_THRESHOLD = 0.25
 
 
 def sha256_file(path: Path) -> str:
@@ -68,7 +66,7 @@ def runtime_python(data_dir: Path) -> Path:
 
 
 def model_path(data_dir: Path) -> Path:
-    return data_dir / "models" / "depth-anything-v2-small" / "model.onnx"
+    return data_dir / "models" / "isnet-anime-1024" / "isnet-anime.onnx"
 
 
 def verify_model(path: Path) -> bool:
@@ -188,13 +186,6 @@ def status(data_dir: Path) -> None:
     )
 
 
-def inference_size(source_width: int, source_height: int) -> tuple[int, int]:
-    scale = max(INPUT_SIZE / source_width, INPUT_SIZE / source_height)
-    width = max(INPUT_SIZE, round(source_width * scale / MODEL_PATCH_SIZE) * MODEL_PATCH_SIZE)
-    height = max(INPUT_SIZE, round(source_height * scale / MODEL_PATCH_SIZE) * MODEL_PATCH_SIZE)
-    return width, height
-
-
 def prune(directory: Path, maximum: int) -> None:
     if not directory.is_dir():
         return
@@ -207,7 +198,7 @@ def prune(directory: Path, maximum: int) -> None:
         path.unlink(missing_ok=True)
 
 
-def load_depth(data_dir: Path, wallpaper: Path) -> tuple["object", bool]:
+def load_mask(data_dir: Path, wallpaper: Path) -> tuple["object", bool]:
     import numpy as np
     import onnxruntime as ort
     from PIL import Image
@@ -215,26 +206,26 @@ def load_depth(data_dir: Path, wallpaper: Path) -> tuple["object", bool]:
     if not verify_model(model_path(data_dir)):
         raise RuntimeError("model is missing or failed checksum validation; run setup again")
     wallpaper_hash = sha256_file(wallpaper)
-    cache_key = f"{wallpaper_hash}-{MODEL_SHA256[:16]}-d{DEPTH_PIPELINE_VERSION}-i{INPUT_SIZE}"
-    depth_dir = data_dir / "cache" / "depth"
-    depth_dir.mkdir(parents=True, exist_ok=True)
-    depth_file = depth_dir / f"{cache_key}.npy"
-    if depth_file.is_file():
+    cache_key = f"{wallpaper_hash}-{MODEL_SHA256[:16]}-s{DEPTH_PIPELINE_VERSION}-i{INPUT_SIZE}"
+    mask_dir = data_dir / "cache" / "saliency"
+    mask_dir.mkdir(parents=True, exist_ok=True)
+    mask_file = mask_dir / f"{cache_key}.npy"
+    if mask_file.is_file():
         try:
-            depth = np.load(depth_file, allow_pickle=False)
-            if depth.ndim == 2 and depth.size > 0:
-                return np.asarray(depth, dtype=np.float32), True
+            mask = np.load(mask_file, allow_pickle=False)
+            if mask.ndim == 2 and mask.size > 0:
+                return np.asarray(mask, dtype=np.float32), True
         except Exception:
             pass
-        depth_file.unlink(missing_ok=True)
+        mask_file.unlink(missing_ok=True)
 
     with Image.open(wallpaper) as source:
         source_rgb = source.convert("RGB")
-        source_width, source_height = source_rgb.size
-        if source_width <= 0 or source_height <= 0:
+        if source_rgb.size[0] <= 0 or source_rgb.size[1] <= 0:
             raise RuntimeError("wallpaper has invalid dimensions")
-        model_width, model_height = inference_size(source_width, source_height)
-        resized = source_rgb.resize((model_width, model_height), Image.Resampling.BICUBIC)
+        # ISNet-Anime takes a square 1024x1024 tensor; stretching and resizing
+        # the mask back to the placement grid preserves image coordinates.
+        resized = source_rgb.resize((INPUT_SIZE, INPUT_SIZE), Image.Resampling.LANCZOS)
         pixels = np.asarray(resized, dtype=np.float32) / np.float32(255.0)
         pixels = (pixels - np.array([0.485, 0.456, 0.406], dtype=np.float32)) / np.array(
             [0.229, 0.224, 0.225], dtype=np.float32
@@ -247,22 +238,20 @@ def load_depth(data_dir: Path, wallpaper: Path) -> tuple["object", bool]:
         )
         input_name = session.get_inputs()[0].name
         prediction = session.run(None, {input_name: tensor})[0]
-        depth = np.asarray(prediction, dtype=np.float32).squeeze()
-        if depth.ndim != 2 or tuple(depth.shape) != (model_height, model_width):
+        mask = np.asarray(prediction, dtype=np.float32).squeeze()
+        if mask.ndim != 2 or tuple(mask.shape) != (INPUT_SIZE, INPUT_SIZE):
             raise RuntimeError(
-                f"unexpected model output shape: {getattr(depth, 'shape', None)}; expected {(model_height, model_width)}"
+                f"unexpected model output shape: {getattr(mask, 'shape', None)}; expected {(INPUT_SIZE, INPUT_SIZE)}"
             )
-        minimum = float(np.min(depth))
-        maximum = float(np.max(depth))
-        if not np.isfinite(minimum) or not np.isfinite(maximum) or maximum <= minimum:
-            raise RuntimeError("model returned an invalid depth map")
-        depth = (depth - minimum) / (maximum - minimum)
-        with tempfile.NamedTemporaryFile("wb", dir=depth_dir, delete=False) as stream:
-            np.save(stream, depth, allow_pickle=False)
-            temporary_depth = Path(stream.name)
-        os.replace(temporary_depth, depth_file)
-    prune(depth_dir, DEPTH_CACHE_KEEP)
-    return depth, False
+        if not np.isfinite(mask).all():
+            raise RuntimeError("model returned a non-finite saliency mask")
+        mask = np.clip(mask, 0.0, 1.0)
+        with tempfile.NamedTemporaryFile("wb", dir=mask_dir, delete=False) as stream:
+            np.save(stream, mask, allow_pickle=False)
+            temporary_mask = Path(stream.name)
+        os.replace(temporary_mask, mask_file)
+    prune(mask_dir, DEPTH_CACHE_KEEP)
+    return mask, False
 
 
 def resize_depth_sample(depth, width: int, height: int, fill_mode: str):
@@ -320,8 +309,8 @@ def sample(data_dir: Path, wallpaper: Path, width: int, height: int, fill_mode: 
     if fill_mode not in ("crop", "fit", "stretch"):
         fill_mode = "crop"
     started = time.monotonic()
-    depth, cache_hit = load_depth(data_dir, wallpaper)
-    grid = resize_depth_sample(depth, width, height, fill_mode)
+    mask, cache_hit = load_mask(data_dir, wallpaper)
+    grid = resize_depth_sample(mask, width, height, fill_mode)
     raw = np.rint(np.clip(grid, 0.0, 1.0) * 255.0).astype(np.uint8)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("wb", dir=output.parent, delete=False) as stream:
@@ -355,12 +344,15 @@ def analyze_placement(
     frac_w: float,
     frac_h: float,
     subject_weight: float,
+    dark_weight: float = 0.0,
 ) -> dict[str, object]:
     """Find the calmest clock-sized rectangle using stdlib only.
 
-    Mirrors the original Luau scoring (gradient-energy integral + optional
-    normalized depth/subject integral) without touching Luau callback CPU
-    budgets. Runs under the system python3; numpy/onnxruntime are not needed.
+    Fork scoring: normalized gradient energy + saliency/subject avoidance +
+    optional darkness preference. When any candidate window has zero subject
+    cells (mask < threshold) the search picks among those clean windows only;
+    otherwise it falls back to the soft score. The --depth argument now carries
+    an ISNet-Anime saliency mask; JSON field names stay API-compatible.
     """
     if cols <= 0 or rows <= 0:
         raise RuntimeError("analyze grid must be positive")
@@ -392,13 +384,13 @@ def analyze_placement(
             energy_total += value
     energy_scale = max(energy_total / max(1, count), 1.0)
 
-    depth_values = None
+    mask_values = None
     subject_values = None
     if depth_path is not None and depth_path.is_file() and subject_weight > 0:
         depth_raw = depth_path.read_bytes()
         if len(depth_raw) >= count:
-            depth_values = [depth_raw[i] / 255.0 for i in range(count)]
-            subject_values = [1.0 if value >= SUBJECT_DEPTH_THRESHOLD else 0.0 for value in depth_values]
+            mask_values = [depth_raw[i] / 255.0 for i in range(count)]
+            subject_values = [1.0 if value >= SUBJECT_DEPTH_THRESHOLD else 0.0 for value in mask_values]
 
     if frac_w > 0:
         win_w = math.floor(cols * frac_w / 100 + 0.5)
@@ -452,12 +444,13 @@ def analyze_placement(
         )
 
     energy_prefix, energy_stride = build_integral(energy)
+    lum_prefix, lum_stride = build_integral(lum)
     depth_prefix = None
     depth_stride = 0
     subject_prefix = None
     subject_stride = 0
-    if depth_values is not None and subject_weight > 0:
-        depth_prefix, depth_stride = build_integral(depth_values)
+    if mask_values is not None and subject_weight > 0:
+        depth_prefix, depth_stride = build_integral(mask_values)
         if subject_values is not None:
             subject_prefix, subject_stride = build_integral(subject_values)
 
@@ -467,12 +460,20 @@ def analyze_placement(
     best_depth = 0.0
     best_subject = 0.0
     best_x, best_y = x_min, y_min
+    # Prefer windows whose entire clock-sized rectangle has zero saliency
+    # foreground cells. Only if no clean window exists fall back to the soft
+    # subject penalty, so busy close-ups still get a sensible answer.
+    clean_score = None
+    clean_energy = 0.0
+    clean_depth = 0.0
+    clean_x, clean_y = x_min, y_min
     for y0 in range(y_min, y_max + 1):
         bottom = y0 + win_h - 1
         for x0 in range(x_min, x_max + 1):
             right = x0 + win_w - 1
             energy_mean = rect_sum(energy_prefix, energy_stride, x0, y0, right, bottom) / area
-            score = energy_mean / energy_scale
+            lum_mean = rect_sum(lum_prefix, lum_stride, x0, y0, right, bottom) / area
+            score = energy_mean / energy_scale + dark_weight * (lum_mean / 255.0)
             depth_mean = 0.0
             subject_mean = 0.0
             if depth_prefix is not None:
@@ -486,6 +487,18 @@ def analyze_placement(
                 best_depth = depth_mean
                 best_subject = subject_mean
                 best_x, best_y = x0, y0
+            if subject_prefix is not None and subject_mean == 0.0:
+                if clean_score is None or score < clean_score:
+                    clean_score = score
+                    clean_energy = energy_mean
+                    clean_depth = depth_mean
+                    clean_x, clean_y = x0, y0
+    if clean_score is not None:
+        best_score = clean_score
+        best_energy = clean_energy
+        best_depth = clean_depth
+        best_subject = 0.0
+        best_x, best_y = clean_x, clean_y
 
     return {
         "ok": True,
@@ -526,6 +539,7 @@ def parse_args() -> argparse.Namespace:
     analyze_parser.add_argument("--frac-w", type=float, default=0.0)
     analyze_parser.add_argument("--frac-h", type=float, default=0.0)
     analyze_parser.add_argument("--weight", type=float, default=0.0)
+    analyze_parser.add_argument("--dark-weight", type=float, default=0.0)
     hash_parser = subparsers.add_parser("hash")
     hash_parser.add_argument("--file", required=True, type=Path)
     return parser.parse_args()
@@ -567,6 +581,7 @@ def main() -> int:
                     args.frac_w,
                     args.frac_h,
                     args.weight,
+                    args.dark_weight,
                 )
             )
         elif args.command == "hash":

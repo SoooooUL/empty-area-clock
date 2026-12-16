@@ -22,7 +22,7 @@ local SAMPLE_MAX_SIDE = 192
 local VIDEO_EXTENSIONS = { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".m4v" }
 local SETUP_POLL_DELAY_MS = 800
 local SUBJECT_DEPTH_THRESHOLD = 0.3
-local PLACEMENT_ALGO_VERSION = 1
+local PLACEMENT_ALGO_VERSION = 2
 local CACHE_VERSION = 2
 local SERVICE_UPDATE_INTERVAL_MS = 100
 local HASH_TIMEOUT_MS = 15000
@@ -71,6 +71,7 @@ local function readConfig()
     sampleColumns = math.max(16, math.min(SAMPLE_MAX_SIDE, tonumber(noctalia.getConfig("sample_columns")) or 96)),
     avoidSubjects = noctalia.getConfig("avoid_subjects") ~= false,
     subjectWeight = math.max(0, math.min(300, tonumber(noctalia.getConfig("subject_weight")) or 150)),
+    darknessWeight = math.max(0, math.min(60, tonumber(noctalia.getConfig("darkness_weight")) or 15)),
     autoSetupDepth = noctalia.getConfig("auto_setup_depth") ~= false,
   }
 end
@@ -798,7 +799,7 @@ local function startDepthStatus()
       noctalia.log("empty-area-clock: depth model ready; subject avoidance active")
       notify(
         "Cookie Clock",
-        tr("service.depth_setup_ready", "Depth model ready; the clock now avoids foreground subjects.")
+        tr("service.depth_setup_ready", "ISNet-Anime model ready; the clock now avoids saliency subjects.")
       )
     end
   end, 15000)
@@ -829,7 +830,7 @@ local function startDepthSetup()
     "Cookie Clock",
     tr(
       "service.depth_setup_started",
-      "Downloading the Depth Anything V2 Small model (~99 MB) to avoid wallpaper subjects. The clock keeps working meanwhile."
+      "Downloading the ~176 MB ISNet-Anime model to avoid wallpaper subjects. The clock keeps working meanwhile."
     )
   )
   -- Detached process: progress is written to setup-operation.json and polled.
@@ -879,7 +880,7 @@ local function pollDepthSetup()
       noctalia.log("empty-area-clock: depth model setup failed: " .. message)
       notify(
         "Cookie Clock",
-        tr("service.depth_setup_failed", "Depth model setup failed: {message}", { message = message }),
+        tr("service.depth_setup_failed", "Saliency model setup failed: {message}", { message = message }),
         true
       )
     end
@@ -1020,7 +1021,8 @@ end
 -- Noctalia's 25 ms callback CPU budget.
 local function startAnalyze(
   name, signature, hash, variantKey, path, rgbTarget, depthTarget, useDepthNow,
-  cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight
+  cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight,
+  darknessWeight
 )
   local helper = depthPaths()
   local base = noctalia.pluginDataDir()
@@ -1041,6 +1043,7 @@ local function startAnalyze(
     "--frac-w", tostring(fracW),
     "--frac-h", tostring(fracH),
     "--weight", string.format("%.4f", subjectWeight / 100),
+    "--dark-weight", string.format("%.4f", (darknessWeight or 15) / 100),
   }
   if useDepthNow and depthTarget ~= nil then
     table.insert(argv, "--depth")
@@ -1081,7 +1084,7 @@ end
 
 local function startSampling(
   name, path, outW, outH, signature, hash, variantKey, cols, rows, fillMode,
-  clockSize, margin, fracW, fracH, uiScale, useDepth, subjectWeight
+  clockSize, margin, fracW, fracH, uiScale, useDepth, subjectWeight, darknessWeight
 )
   local tool = pickTool(path)
   if tool == nil then
@@ -1148,7 +1151,8 @@ local function startSampling(
     if not useDepth then
       startAnalyze(
         name, signature, hash, variantKey, path, target, nil, false,
-        cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight
+        cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight,
+        darknessWeight
       )
       return
     end
@@ -1177,13 +1181,15 @@ local function startSampling(
       end
       startAnalyze(
         name, signature, hash, variantKey, path, target, depthTarget, depthOK,
-        cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight
+        cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight,
+        darknessWeight
       )
     end, 60000)
     if depthLaunched == false then
       startAnalyze(
         name, signature, hash, variantKey, path, target, nil, false,
-        cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight
+        cols, rows, outW, outH, uiScale, clockSize, margin, fracW, fracH, subjectWeight,
+        darknessWeight
       )
     end
   end)
@@ -1337,6 +1343,7 @@ local function scanOutputs(config)
             string.format("%.4f", uiScale),
             fillMode,
             tostring(config.subjectWeight),
+            tostring(config.darknessWeight),
             depthTag,
           }, "|")
           local signature = hash .. "|" .. variantKey
@@ -1364,7 +1371,7 @@ local function scanOutputs(config)
                 startSampling(
                   name, path, outW, outH, signature, hash, variantKey, cols, rows, fillMode,
                   config.clockSize, config.margin, config.fracW, config.fracH, uiScale,
-                  useDepth, config.subjectWeight
+                  useDepth, config.subjectWeight, config.darknessWeight
                 )
               end
             end

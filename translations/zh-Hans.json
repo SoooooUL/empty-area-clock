@@ -26,15 +26,19 @@
     },
     "avoid_subjects": {
       "label": "避开壁纸主体",
-      "description": "用 Depth Anything V2 Small 深度图把前景人物和物体作为惩罚项，避免时钟落在主体上。模型未就绪时回退为纯梯度定位。"
+      "description": "用 ISNet-Anime 动漫显著性分割模型把人物、翅膀和头发标为前景并避开；优先选择完全没有前景格子的窗口。模型未就绪时回退为梯度 + 暗部偏好定位。"
     },
     "subject_weight": {
       "label": "主体避让权重",
-      "description": "前景深度把时钟推开的强度。0 关闭深度项，150 为默认值，300 非常严格。"
+      "description": "显著性掩码把时钟推开的强度。0 关闭主体项，150 为默认值，300 非常严格。"
+    },
+    "darkness_weight": {
+      "label": "暗部偏好权重",
+      "description": "偏好更暗的窗口，让时钟更不显眼。0 关闭，15 为默认值，60 强烈偏好暗部。"
     },
     "auto_setup_depth": {
-      "label": "自动安装深度模型",
-      "description": "首次使用时自动创建 Python 虚拟环境并下载约 99 MB 的 Depth Anything V2 Small 模型。关闭后保持离线纯梯度定位。"
+      "label": "自动安装显著性模型",
+      "description": "首次使用时自动创建 Python 虚拟环境并下载约 176 MB 的 ISNet-Anime 模型。关闭后保持离线梯度 + 暗部偏好定位。"
     },
     "sides": {
       "label": "曲奇边数",
@@ -82,8 +86,8 @@
     }
   },
   "service": {
-    "depth_setup_started": "正在下载 Depth Anything V2 Small 深度模型（约 99 MB）用于避开壁纸主体，下载期间时钟仍会按原方式定位。",
-    "depth_setup_ready": "深度模型已就绪，时钟现在会避开前景主体。",
-    "depth_setup_failed": "深度模型安装失败：{message}"
+    "depth_setup_started": "正在下载 ISNet-Anime 模型（约 176 MB）用于避开壁纸主体，下载期间时钟仍会按原方式定位。",
+    "depth_setup_ready": "ISNet-Anime 模型已就绪，时钟现在会避开显著性主体。",
+    "depth_setup_failed": "显著性模型安装失败：{message}"
   }
 }

@@ -69,13 +69,23 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Depth Anything V2 Small (AI model)
+## ISNet-Anime (AI model, fork)
+
+- Model: `jellybox/isnet-anime` ONNX (`isnet-anime_1024.onnx`), derived from `skytnt/anime-seg`
+  <https://huggingface.co/jellybox/isnet-anime>
+- Revision: `d0fd06423030a3afc0c91651b1f1c5983a112a81`
+- SHA-256: `f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99`
+- License: Apache-2.0 (not bundled with this repository; downloaded by `depth_helper.py` at setup time).
+- Copyright belongs to the ISNet / AnimeSeg authors and contributors.
+- This fork uses it for salient character/wing/hair segmentation instead of monocular depth.
+
+## Depth Anything V2 Small (AI model, base plugin only)
 
 - Model: `onnx-community/depth-anything-v2-small`
   <https://huggingface.co/onnx-community/depth-anything-v2-small>
 - Revision: `4472b7362082ad9968fee890ca0f1e5aca36b93d`
 - SHA-256: `afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c`
-- License: Apache-2.0 (not bundled with this repository; downloaded by `depth_helper.py` at setup time).
+- License: Apache-2.0 (used by the base `empty-area-clock`, not downloaded by this fork).
 - Copyright belongs to the Depth Anything authors and contributors.
 
 ## end-4 dots-hyprland
