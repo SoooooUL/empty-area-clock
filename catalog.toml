@@ -1,0 +1,15 @@
+# Noctalia plugin source catalog for this repository.
+# Plugin files live under empty-area-clock/ and are exported by Noctalia when
+# the plugin is enabled from a git source.
+
+[[plugin]]
+id = "icesheep/empty-area-clock"
+name = "Cookie Clock（自动寻空区）"
+version = "1.8.1"
+author = "icesheep"
+license = "GPL-3.0-or-later"
+icon = "clock"
+description = "Cookie clock placement using ISNet-Anime saliency segmentation, a zero-subject hard constraint, gradient energy and darkness preference."
+plugin_api = 52
+tags = ["desktop", "clock", "wallpaper", "time"]
+deprecated = false
